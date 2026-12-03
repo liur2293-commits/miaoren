@@ -554,7 +554,26 @@ function backupView() {
     } catch (e) { toast(e.message || '匯入失敗'); }
   });
   c2.append(lab, f); wrap.append(c2);
+
+  const c3 = h('section', 'card');
+  const files = [...new Set(Object.values(S.audioMap || {}).flatMap((e) => Object.values(e)))];
+  c3.append(h('p', null, `發音檔平常是第一次播放時才下載。想在沒有網路的地方也能聽，可以先全部下載（共 ${files.length} 個檔，約 ${Math.round(files.length * 13 / 1024)} MB，建議連 Wi-Fi）。`));
+  const dl = h('button', 'btn ghost', S.meta.audioReady ? '重新下載全部發音' : '下載全部發音');
+  dl.addEventListener('click', async () => {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) { toast('請從主畫面圖示打開後再試'); return; }
+    dl.setAttribute('aria-disabled', 'true');
+    let done = 0, failed = 0, i = 0;
+    const worker = async () => { while (i < files.length) { const f = files[i++]; try { const r = await fetch(f); if (!r.ok) failed++; } catch { failed++; } done++; if (done % 20 === 0 || done === files.length) dl.textContent = `下載中… ${done} / ${files.length}`; } };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    dl.removeAttribute('aria-disabled');
+    if (failed) { dl.textContent = '有部分沒下載成功，再按一次'; toast(`${failed} 個檔案下載失敗`); }
+    else { dl.textContent = '已全部下載'; S.meta.audioReady = true; saveMeta(); toast('發音已全部存到手機'); }
+  });
+  c3.append(dl); wrap.append(c3);
   return wrap;
 }
+
+// Unlock sound inside the user's own tap (iOS only allows audio to start from a gesture).
+for (const ev of ['touchend', 'click']) document.addEventListener(ev, () => { sfx.unlock(); voice.unlock(); }, { capture: true, passive: true });
 
 boot().catch((e) => { console.error(e); screen(errorView('發生錯誤：' + (e && e.message ? e.message : e))); });

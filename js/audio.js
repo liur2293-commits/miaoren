@@ -3,7 +3,19 @@ let el = null;
 let base = './';
 let map = {};
 
+// An empty clip: playing it inside the first tap lets iOS play later clips without a tap of their own
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let unlocked = false;
+
 export const voice = {
+  /** Call synchronously inside a tap. */
+  unlock() {
+    if (unlocked) return;
+    if (!el) { el = new Audio(); el.preload = 'auto'; }
+    el.src = SILENT;
+    const p = el.play();
+    if (p && p.then) p.then(() => { unlocked = true; }, () => {});
+  },
   setMap(m, root = './') { map = m || {}; base = root; },
   has(id, which = 'w') { return !!(map[id] && map[id][which]); },
   /** which: 'w' word, 'w2' second pronunciation (stress shifts with part of speech), 's' sentence */
