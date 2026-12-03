@@ -1,0 +1,179 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dayKey, nextBoundary, daysBetween } from '../js/day.js';
+import { review } from '../js/fsrs-wrap.js';
+import { grade, median } from '../js/grade.js';
+import { buildQueue } from '../js/queue.js';
+import { pickOptions, meaningLabel } from '../js/options.js';
+import { encryptBundle, decryptBundle } from '../js/crypto.js';
+import { createStore } from '../js/store.js';
+import { createSession } from '../js/session.js';
+
+const POS = ['n.', 'v.', 'adj.', 'adv.'];
+function makeCards(n) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: i, w: 'word' + i, unit: 1 + Math.floor(i / 40),
+    senses: [{ pos: POS[i % 4], zh: ['意思' + i] }], conf: [], fam: [],
+  }));
+}
+function seeded(seed = 1) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+const NOW = new Date(2026, 11, 10, 20, 0, 0);       // 2026-12-10 20:00 local
+const TODAY = dayKey(NOW);
+const base = { newPerDay: 25, examDate: '2027-04-24' };
+
+test('study day changes at 04:00', () => {
+  assert.equal(dayKey(new Date(2026, 11, 11, 3, 59)), '2026-12-10');
+  assert.equal(dayKey(new Date(2026, 11, 11, 4, 0)), '2026-12-11');
+  assert.deepEqual(nextBoundary(new Date(2026, 11, 10, 20, 0)), new Date(2026, 11, 11, 4, 0));
+  assert.equal(daysBetween('2026-12-03', '2027-04-24'), 142);
+});
+
+test('new card and lapse come back next study day; good reviews grow', () => {
+  const s1 = review(null, 3, NOW);
+  assert.deepEqual(new Date(s1.due), new Date(2026, 11, 11, 4, 0));
+  const later = new Date(2026, 11, 11, 19, 0);
+  const s2 = review(s1, 3, later);
+  assert.ok(new Date(s2.due) > nextBoundary(later));
+  const s3 = review(s2, 1, new Date(s2.due));
+  assert.deepEqual(new Date(s3.due), nextBoundary(new Date(s2.due)));
+  assert.equal(s3.lapses, 1);
+});
+
+test('grade thresholds', () => {
+  assert.equal(grade({ correct: false, rtMs: 500, medianMs: 2500, reps: 9 }), 1);
+  assert.equal(grade({ correct: true, rtMs: 4001, medianMs: 2000, reps: 9 }), 2);
+  assert.equal(grade({ correct: true, rtMs: 4000, medianMs: 2000, reps: 9 }), 3);
+  assert.equal(grade({ correct: true, rtMs: 5000, medianMs: 4000, reps: 9 }), 3);   // 1.6 x 4000 = 6400
+  assert.equal(grade({ correct: true, rtMs: 1400, medianMs: 2500, reps: 3 }), 4);
+  assert.equal(grade({ correct: true, rtMs: 1400, medianMs: 2500, reps: 2 }), 3);
+  assert.equal(median([5, 1, 3]), 3);
+  assert.equal(median([]), null);
+});
+
+test('queue: fresh words in order up to the daily quota', () => {
+  const q = buildQueue({ cards: makeCards(100), states: {}, now: NOW, settings: base });
+  assert.deepEqual(q.fresh, Array.from({ length: 25 }, (_, i) => i));
+  assert.equal(q.due.length, 0);
+  assert.equal(q.retention, 0.9);
+});
+
+test('queue: look-alike words are not new on the same day, same-root ones may be', () => {
+  const cards = makeCards(60);
+  cards[0].conf = [1, 2]; cards[1].conf = [0]; cards[2].conf = [0];
+  cards[0].fam = [2]; cards[2].fam = [0];
+  const q = buildQueue({ cards, states: {}, now: NOW, settings: base });
+  assert.ok(q.fresh.includes(0) && q.fresh.includes(2) && !q.fresh.includes(1));
+  assert.equal(q.fresh.length, 25);
+});
+
+test('queue: words introduced today count against the quota; backlog caps new words', () => {
+  const cards = makeCards(600);
+  const states = {};
+  for (let i = 0; i < 10; i++) states[i] = { s: review(null, 3, NOW), m: { first: TODAY } };
+  assert.equal(buildQueue({ cards, states, now: NOW, settings: base }).fresh.length, 15);
+  const past = new Date(2026, 10, 1, 20, 0);
+  const st2 = {};
+  for (let i = 0; i < 151; i++) st2[i] = { s: review(null, 3, past), m: { first: '2026-11-01' } };
+  assert.equal(buildQueue({ cards, states: st2, now: NOW, settings: base }).fresh.length, 10);
+  for (let i = 151; i < 301; i++) st2[i] = { s: review(null, 3, past), m: { first: '2026-11-01' } };
+  const q3 = buildQueue({ cards, states: st2, now: NOW, settings: base });
+  assert.equal(q3.fresh.length, 0);
+  assert.equal(q3.due.length, 301);
+});
+
+test('queue: last 14 days sweep every card at least once', () => {
+  const cards = makeCards(140);
+  const states = {};
+  const learned = new Date(2027, 2, 1, 20, 0);
+  for (const c of cards) { const s = review(null, 3, learned); states[c.id] = { s: { ...s, due: new Date(2027, 5, 1).toISOString() }, m: { first: '2027-03-01', last: '2027-03-01' } }; }
+  const now = new Date(2027, 3, 14, 20, 0);              // 10 days before 2027-04-24
+  const q = buildQueue({ cards, states, now, settings: base });
+  assert.equal(q.sweep.length, 14);                      // ceil(140 / 10)
+  assert.equal(q.retention, 0.95);
+  const early = buildQueue({ cards, states, now: new Date(2027, 2, 20, 20, 0), settings: base });
+  assert.equal(early.sweep.length, 0);
+});
+
+test('options: four choices, answer once, no shared meaning', () => {
+  const cards = makeCards(200);
+  cards[5].senses = [{ pos: 'v.', zh: ['決定'] }];
+  cards[9].senses = [{ pos: 'v.', zh: ['決定', '下決心'] }];
+  const rng = seeded(7);
+  for (let k = 0; k < 50; k++) {
+    const opts = pickOptions(cards[5], 'recog', { cards, states: {}, rng });
+    assert.equal(opts.length, 4);
+    assert.equal(opts.filter((o) => o.id === 5).length, 1);
+    assert.equal(new Set(opts.map((o) => o.id)).size, 4);
+    assert.ok(!opts.some((o) => o.id === 9));
+  }
+  assert.equal(meaningLabel({ senses: [{ pos: 'v.', zh: ['甲', '乙'] }, { pos: 'n.', zh: ['丙'] }] }), 'v. 甲；乙　n. 丙');
+});
+
+test('options: same part of speech preferred; cloze uses authored distractors; mature cards get a look-alike', () => {
+  const cards = makeCards(200);
+  const rng = seeded(3);
+  const opts = pickOptions(cards[8], 'recog', { cards, states: {}, rng });
+  assert.ok(opts.every((o) => cards[o.id].senses[0].pos === 'n.'));
+  const sentences = { 8: { cd: ['word12', 'word16', 'word20'] } };
+  const cl = pickOptions(cards[8], 'cloze', { cards, states: {}, rng, sentences });
+  assert.deepEqual(cl.map((o) => o.id).sort((a, b) => a - b), [8, 12, 16, 20]);
+  assert.ok(cl.every((o) => o.label === cards[o.id].w));
+  cards[8].conf = [13]; cards[13].conf = [8];
+  const states = { 8: { s: { stability: 30 } } };
+  const m = pickOptions(cards[8], 'recog', { cards, states, rng });
+  assert.ok(m.some((o) => o.id === 13));
+});
+
+test('bundle encryption round trip and wrong password', async () => {
+  const obj = { cards: makeCards(3), note: '中文' };
+  const buf = await encryptBundle(obj, 'correct horse');
+  assert.deepEqual(await decryptBundle(buf, 'correct horse'), obj);
+  await assert.rejects(decryptBundle(buf, 'wrong'), /密碼/);
+  await assert.rejects(decryptBundle(new Uint8Array([1, 2, 3]).buffer, 'x'), /檔案/);
+});
+
+test('memory store: export and import round trip', async () => {
+  const a = createStore({ memory: true });
+  await a.putState(3, { s: { due: 'x' }, m: { first: TODAY } });
+  await a.putSettings({ newPerDay: 30 });
+  await a.logReview({ id: 3, ok: true, rt: 1200 });
+  const dump = await a.exportBackup();
+  const b = createStore({ memory: true });
+  await b.importBackup(dump);
+  assert.deepEqual(await b.getStates(), { 3: { s: { due: 'x' }, m: { first: TODAY } } });
+  assert.equal((await b.getSettings()).newPerDay, 30);
+  assert.equal((await b.getLog()).length, 1);
+  await assert.rejects(b.importBackup('{"bad":1}'), /備份/);
+});
+
+test('session: a new word must be answered right once; a wrong answer comes back', () => {
+  const cards = makeCards(40);
+  const states = {};
+  const s = createSession({ cards, states, queue: { due: [], fresh: [0, 1], sweep: [] }, settings: { ...base, mode: 'direct' }, now: NOW, rng: seeded(5) });
+  const seen = [];
+  let item, guard = 0;
+  let missedOnce = false;
+  while ((item = s.next()) && guard++ < 50) {
+    seen.push(item.kind + ':' + item.id);
+    if (item.kind === 'learn') { s.done(item); continue; }
+    const correct = !(item.id === 1 && !missedOnce);
+    if (!correct) missedOnce = true;
+    const r = s.answer(item, { correct, rtMs: 1500, at: NOW });
+    if (correct) assert.ok(r.state);
+  }
+  assert.equal(seen.filter((x) => x === 'learn:0').length, 1);
+  assert.ok(seen.filter((x) => x.endsWith(':1') && !x.startsWith('learn')).length >= 2);
+  assert.ok(states[0].s && states[1].s);
+  assert.equal(states[0].m.first, TODAY);
+});
+
+test('session: double answer on one item is ignored', () => {
+  const cards = makeCards(40);
+  const states = { 0: { s: review(null, 3, new Date(2026, 11, 1, 20)), m: { first: '2026-12-01' } } };
+  const s = createSession({ cards, states, queue: { due: [0], fresh: [], sweep: [] }, settings: { ...base, mode: 'direct' }, now: NOW, rng: seeded(2) });
+  const item = s.next();
+  const r1 = s.answer(item, { correct: true, rtMs: 1500, at: NOW });
+  const r2 = s.answer(item, { correct: false, rtMs: 1500, at: NOW });
+  assert.ok(r1 && !r2);
+  assert.equal(s.next(), null);
+});

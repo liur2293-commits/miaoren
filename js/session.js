@@ -1,0 +1,108 @@
+// One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
+import { review } from './fsrs-wrap.js';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js';
+import { pickOptions } from './options.js';
+import { dayKey } from './day.js';
+
+const REVIEWS_PER_NEW = 4;
+
+/**
+ * @param {{cards: object[], states: object, queue: {due:number[], fresh:number[], sweep:number[], retention?:number},
+ *          settings: object, now: Date, rng: () => number, sentences?: object, rt?: {recog:number[],context:number[],cloze:number[]}}} a
+ * `states` is updated in place; every answer also returns what to save.
+ */
+export function createSession({ cards, states, queue, settings, now, rng, sentences = {}, rt }) {
+  const today = dayKey(now);
+  const retention = queue.retention ?? 0.9;
+  rt = rt || { recog: [], context: [], cloze: [] };
+  let seq = 0;
+  const mk = (id, kind, role) => ({ key: ++seq, id, kind, role, answered: false });
+
+  // reviews interleaved with new words: 4 reviews, 1 new word, ...
+  const reviews = [...queue.due, ...queue.sweep].map((id) => mk(id, null, 'review'));
+  const fresh = queue.fresh.map((id) => mk(id, 'learn', 'learn'));
+  const list = [];
+  while (reviews.length || fresh.length) {
+    for (let i = 0; i < REVIEWS_PER_NEW && reviews.length; i++) list.push(reviews.shift());
+    if (fresh.length) list.push(fresh.shift());
+  }
+  let pos = 0;
+  const missedNew = new Set();
+  const stats = { reviewed: 0, learned: 0, correct: 0, wrong: 0, combo: 0, best: 0 };
+
+  function insertLater(item) {
+    const gap = 3 + Math.floor(rng() * 3);               // 3..5 cards later
+    list.splice(Math.min(list.length, pos + gap), 0, item);
+  }
+
+  function kindFor(id) {
+    const st = states[id] && states[id].s;
+    const has = !!(sentences[id] && sentences[id].s);
+    if (!st || !has || st.stability < 7) return 'recog';
+    if (st.stability < 21) return rng() < 0.5 ? 'recog' : 'context';
+    const r = rng();
+    return r < 1 / 3 ? 'recog' : r < 2 / 3 ? 'context' : 'cloze';
+  }
+
+  function prepare(item) {
+    if (item.kind === null) item.kind = kindFor(item.id);
+    if (item.kind !== 'learn' && !item.options) {
+      item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences });
+    }
+    return item;
+  }
+
+  return {
+    stats, rt,
+    get remaining() { return list.length - pos; },
+    next() {
+      while (pos < list.length && list[pos].answered) pos++;
+      return pos < list.length ? prepare(list[pos]) : null;
+    },
+    /** A learn card was read: quiz it a few cards later. */
+    done(item) {
+      if (item.answered) return;
+      item.answered = true; pos++;
+      insertLater(mk(item.id, 'recog', 'firstquiz'));
+    },
+    /** @returns {null | {rating:number, state:object|null, meta:object|null, log:object, correct:boolean}} */
+    answer(item, { correct, rtMs, at = new Date() }) {
+      if (item.answered) return null;
+      item.answered = true; pos++;
+      const prev = states[item.id] || { s: null, m: {} };
+      const m = { first: today, seen: 0, miss: 0, rts: [], ...prev.m };
+      m.seen++; m.last = dayKey(at);
+      if (!correct) m.miss++;
+      else m.rts = [...(m.rts || []), Math.round(rtMs)].slice(-5);
+      let rating = correct ? 3 : 1, state = prev.s;
+
+      if (correct) { stats.correct++; stats.combo++; stats.best = Math.max(stats.best, stats.combo); }
+      else { stats.wrong++; stats.combo = 0; }
+
+      if (item.role === 'firstquiz') {
+        if (correct) {
+          rating = missedNew.has(item.id) ? 2 : 3;
+          state = review(null, rating, at, { retention });
+          m.first = today; stats.learned++;
+        } else { missedNew.add(item.id); insertLater(mk(item.id, 'recog', 'firstquiz')); }
+      } else if (item.role === 'review') {
+        const med = median(rt[item.kind] || []) ?? DEFAULT_MEDIAN[item.kind];
+        rating = grade({ correct, rtMs, medianMs: med, reps: (prev.s && prev.s.reps) || 0 });
+        state = review(prev.s, rating, at, { retention });
+        stats.reviewed++;
+        if (!correct) insertLater(mk(item.id, 'recog', 'relearn'));
+      } else if (item.role === 'relearn') {
+        if (!correct) insertLater(mk(item.id, 'recog', 'relearn'));
+      }
+      if (correct && rt[item.kind]) { rt[item.kind].push(Math.round(rtMs)); if (rt[item.kind].length > 400) rt[item.kind].splice(0, 200); }
+
+      const saved = state ? { s: state, m } : null;
+      if (saved) states[item.id] = saved;
+      else states[item.id] = { ...prev, m };
+      return {
+        rating, correct, state, meta: m, combo: stats.combo,
+        log: { t: at.toISOString(), id: item.id, kind: item.kind, role: item.role, ok: correct, rt: Math.round(rtMs), rating },
+      };
+    },
+  };
+}

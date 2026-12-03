@@ -1,0 +1,19 @@
+{
+  "name": "miaoren",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "ts-fsrs": "5.2.3"
+  },
+  "private": true
+}
