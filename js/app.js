@@ -1,0 +1,560 @@
+import { createStore } from './store.js';
+import { decryptBundle } from './crypto.js';
+import { buildQueue, estimateMinutes } from './queue.js';
+import { createSession } from './session.js';
+import { dayKey, daysBetween, addDays } from './day.js';
+import { sfx } from './sfx.js';
+import { voice } from './audio.js';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js';
+import { meaningLabel, pickOptions } from './options.js';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js';
+import { motion } from './motion.js';
+
+const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true };
+const BUNDLE_URL = 'data/bundle.bin';
+const SPRINT_MS = 60000;
+
+const root = document.getElementById('app');
+const store = createStore();
+const S = { settings: { ...DEFAULTS }, cards: [], sentences: {}, states: {}, meta: {}, persistent: true, standalone: false };
+
+/* ---------- helpers ---------- */
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+function screen(...nodes) { root.replaceChildren(...nodes); window.scrollTo(0, 0); }
+function toast(msg, ms = 2200) { const t = h('div', 'toast', esc(msg)); document.body.append(t); setTimeout(() => t.remove(), ms); }
+const today = () => dayKey(new Date());
+function rng() { return Math.random(); }
+function fmtDate(key) { const [, m, d] = key.split('-').map(Number); return `${m}/${d}`; }
+const weekday = (d) => '日一二三四五六'[d.getDay()];
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function markSentence(s, t, mode) {
+  const safe = esc(s);
+  const re = new RegExp(`\\b(${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i');
+  if (!re.test(safe)) return safe;
+  return safe.replace(re, mode === 'blank' ? '<span class="blank" aria-label="空格"></span>' : '<mark>$1</mark>');
+}
+function sensesHtml(card) {
+  return `<div class="senses">${card.senses.map((s) => `<div class="sense"><span class="pos">${esc(s.pos)}</span><span>${esc(s.zh.join('；'))}</span></div>`).join('')}</div>`;
+}
+
+async function saveMeta() { try { await store.putKV('meta', S.meta); } catch { /* storage full or blocked */ } }
+async function saveSettings() { try { await store.putSettings(S.settings); } catch { /* ignore */ } applySettings(); }
+function applySettings() { sfx.setVolume(S.settings.volume); sfx.setSilentSwitchOverride(S.settings.playback); }
+
+function streak() {
+  const days = new Set(S.meta.days || []);
+  let k = today(); if (!days.has(k)) k = addDays(k, -1);
+  let n = 0; while (days.has(k)) { n++; k = addDays(k, -1); }
+  return n;
+}
+function noteActivity() {
+  const d = today();
+  S.meta.days = S.meta.days || [];
+  if (!S.meta.days.includes(d)) { S.meta.days.push(d); S.meta.days = S.meta.days.slice(-500); }
+  if (!S.meta.today || S.meta.today.key !== d) S.meta.today = { key: d, answered: 0 };
+  S.meta.today.answered++;
+}
+const learnedCount = () => S.cards.reduce((n, c) => n + (S.states[c.id] && S.states[c.id].s ? 1 : 0), 0);
+
+/* ---------- boot ---------- */
+async function sha(buf) { const d = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join(''); }
+
+async function boot() {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => toast('已更新到新版本'));
+  }
+  S.standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  S.persistent = await store.ready();
+  if (S.persistent && navigator.storage && navigator.storage.persist) { try { S.persisted = await navigator.storage.persist(); } catch { /* ignore */ } }
+  S.settings = { ...DEFAULTS, ...(await store.getSettings()) };
+  S.states = (await store.getStates()) || {};
+  S.meta = (await store.getKV('meta')) || {};
+  S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] };
+  applySettings();
+
+  let buf = null, ver = null;
+  try {
+    const r = await fetch(BUNDLE_URL, { cache: 'no-cache' });
+    if (r.ok) { buf = await r.arrayBuffer(); ver = await sha(buf); }
+  } catch { /* offline */ }
+  const cached = await store.getKV('bundle');
+  if (cached && (!ver || cached.v === ver)) return start(cached.data);
+  if (!buf) return screen(errorView('連不上網路，也還沒有離線資料。請連上網路後再打開一次。'));
+  const pw = await store.getKV('pw');
+  if (pw) {
+    try { const data = await decryptBundle(buf, pw); await store.putKV('bundle', { v: ver, data }); return start(data); }
+    catch { /* password changed: ask again */ }
+  }
+  screen(unlockView(buf, ver));
+}
+
+function start(data) {
+  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {};
+  voice.setMap(S.audioMap, './');
+  route();
+}
+
+function route() {
+  const v = location.hash.slice(1);
+  if (v === 'settings') return screen(settingsView());
+  if (v === 'stats') return screen(statsView());
+  if (v === 'backup') return screen(backupView());
+  return screen(homeView());
+}
+window.addEventListener('hashchange', () => { if (S.cards.length && !S.inSession) route(); });
+
+/* ---------- unlock ---------- */
+function unlockView(buf, ver) {
+  const wrap = h('div', 'unlock');
+  wrap.append(h('div', 'brand', '<span class="timing" aria-hidden="true"></span>秒認'));
+  wrap.append(h('h1', null, '輸入密碼'));
+  wrap.append(h('p', 'muted', '單字資料有加密，第一次打開要輸入密碼。之後會記住，不用再輸入。'));
+  const form = h('form', 'field');
+  form.innerHTML = '<label for="pw">密碼</label><input id="pw" type="password" autocomplete="current-password" required><div class="err" id="err" role="alert"></div>';
+  const btn = h('button', 'btn primary', '解鎖'); btn.type = 'submit';
+  form.append(btn);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = form.querySelector('#pw').value;
+    btn.setAttribute('aria-disabled', 'true'); btn.textContent = '解鎖中…';
+    try {
+      const data = await decryptBundle(buf, pw);
+      await store.putKV('pw', pw); await store.putKV('bundle', { v: ver, data });
+      sfx.unlock(); start(data);
+    } catch (err) {
+      form.querySelector('#err').textContent = err.message;
+      btn.removeAttribute('aria-disabled'); btn.textContent = '解鎖';
+    }
+  });
+  wrap.append(form);
+  return wrap;
+}
+
+function errorView(msg) {
+  const d = h('div', 'unlock');
+  d.append(h('h1', null, '打不開'), h('p', null, esc(msg)));
+  const b = h('button', 'btn primary', '重新整理'); b.addEventListener('click', () => location.reload());
+  d.append(b);
+  return d;
+}
+
+/* ---------- home ---------- */
+function homeView() {
+  const q = buildQueue({ cards: S.cards, states: S.states, now: new Date(), settings: S.settings });
+  const left = q.due.length + q.sweep.length + q.fresh.length;
+  const done = S.meta.today && S.meta.today.key === today() ? S.meta.today.answered : 0;
+  const pct = left + done ? Math.round((done / (done + left)) * 100) : 100;
+  const learned = learnedCount();
+  const examLeft = daysBetween(today(), S.settings.examDate);
+  const d = new Date();
+  const frag = document.createDocumentFragment();
+
+  const top = h('div', 'top');
+  top.append(h('div', 'brand', '<span class="timing" aria-hidden="true"></span>秒認'));
+  top.append(h('div', 'small muted', `${fmtDate(today())}（${weekday(d)}）· 連續 <span class="num">${streak()}</span> 天`));
+  frag.append(top);
+
+  if (!S.persistent) frag.append(h('div', 'banner warn', '<b>這個瀏覽器不能存進度。</b><span>可能是無痕模式。關掉無痕模式，或從主畫面圖示打開。</span>'));
+  else if (!S.standalone && /iPhone|iPad/.test(navigator.userAgent) && !S.meta.hideA2HS) {
+    const b = h('div', 'banner info', '<b>請先加入主畫面</b><span>Safari 底下的「分享」→「加入主畫面」。從主畫面打開，進度才不會被 Safari 自動清掉。</span>');
+    const x = h('button', 'btn ghost small', '知道了'); x.addEventListener('click', () => { S.meta.hideA2HS = true; saveMeta(); b.remove(); });
+    b.append(x); frag.append(b);
+  }
+  const lastBackup = S.meta.lastBackup ? daysBetween(dayKey(new Date(S.meta.lastBackup)), today()) : null;
+  if (learned >= 20 && (lastBackup === null || lastBackup >= 7)) {
+    const b = h('div', 'banner warn', `<b>${lastBackup === null ? '還沒備份過' : `上次備份是 ${lastBackup} 天前`}</b><span>手機壞掉或資料被清掉時，備份檔可以把進度救回來。</span>`);
+    const a = h('a', 'btn ghost small', '去備份'); a.href = '#backup'; b.append(a); frag.append(b);
+  }
+
+  const card = h('section', 'card');
+  const t = h('div', 'today');
+  const ring = h('div', 'ring', `<div><b>${pct}%</b><span class="small muted">今日</span></div>`); ring.style.setProperty('--p', pct);
+  const counts = h('div', 'counts');
+  counts.innerHTML = `<div class="count"><span>到期複習</span><span class="num">${q.due.length}</span></div>`
+    + `<div class="count"><span>新字</span><span class="num">${q.fresh.length}</span></div>`
+    + (q.sweep.length ? `<div class="count"><span>考前總複習</span><span class="num">${q.sweep.length}</span></div>` : '')
+    + `<div class="count"><span>今天已答</span><span class="num">${done}</span></div>`;
+  t.append(ring, counts); card.append(t);
+  if (left) {
+    card.append(tapLabel('btn primary big-start', `開始（約 ${estimateMinutes(q)} 分鐘）`, () => { sfx.unlock(); runSession(q); }, { haptic: controlHaptic(S.settings.haptics) }));
+  } else {
+    card.append(h('p', null, '<b>今天的份量完成了。</b>明天再來，間隔一天複習記得最牢。'));
+  }
+  if (learned >= 8) card.append(tapLabel('btn ghost', '60 秒速度挑戰', () => { sfx.unlock(); runSprint(); }, { haptic: controlHaptic(S.settings.haptics) }));
+  frag.append(card);
+
+  const prog = h('section', 'card');
+  const remain = S.cards.length - learned;
+  const finish = remain ? addDays(today(), Math.ceil(remain / Math.max(1, S.settings.newPerDay)) - 1) : null;
+  prog.innerHTML = `<div class="top"><b>已學 <span class="num">${learned}</span> / <span class="num">${S.cards.length}</span></b><span class="small muted">離統測 <span class="num">${examLeft}</span> 天</span></div>`
+    + `<div class="progress"><i style="width:${(learned / Math.max(1, S.cards.length)) * 100}%"></i></div>`
+    + `<p class="small muted">${finish ? `照每天 ${S.settings.newPerDay} 個新字，預計 ${fmtDate(finish)} 學完全部新字。` : '新字全部學完了，現在專心複習與加速。'}</p>`;
+  frag.append(prog);
+
+  const nav = h('nav', 'nav');
+  for (const [href, label] of [['#stats', '統計'], ['#settings', '設定'], ['#backup', '備份']]) { const a = h('a', 'btn ghost', label); a.href = href; nav.append(a); }
+  frag.append(nav);
+  const wrap = h('div', 'home'); wrap.style.display = 'contents'; wrap.append(frag);
+  return wrap;
+}
+
+/* ---------- session ---------- */
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* not allowed */ }
+}
+
+function runSession(q) {
+  S.inSession = true; keepAwake(true);
+  const session = createSession({ cards: S.cards, states: S.states, queue: q, settings: S.settings, now: new Date(), rng, sentences: S.sentences, rt: S.meta.rt });
+  const total = q.due.length + q.sweep.length + q.fresh.length * 2;
+  let answeredCount = 0;
+  const startedAt = Date.now();
+
+  const wrap = h('div', 'session');
+  const topBar = h('div', 's-top');
+  const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', '結束，回首頁');
+  close.addEventListener('click', () => leave());
+  const bar = h('div', 's-bar', '<i></i>');
+  const combo = h('div', 'combo', '');
+  topBar.append(close, bar, combo);
+  const stage = h('div', 'stage');
+  wrap.append(topBar, stage);
+  screen(wrap);
+
+  function leave() { S.inSession = false; voice.stop(); keepAwake(false); saveMeta(); location.hash = ''; route(); }
+  function setProgress() { motion.bar(bar.firstChild, answeredCount / Math.max(1, total)); }
+  function setCombo(n) {
+    combo.textContent = n >= 2 ? `連對 ×${n}` : '';
+    if (n >= 2) motion.combo(combo);
+  }
+
+  function next() {
+    voice.stop();
+    const item = session.next();
+    if (!item) return finish();
+    if (item.kind === 'learn') return showLearn(item);
+    showQuestion(item);
+  }
+
+  function showLearn(item) {
+    const card = S.cards[item.id], sen = S.sentences[item.id];
+    stage.replaceChildren();
+    const p = h('div', 'prompt', `<span class="kind">新字</span><div class="word">${esc(card.w)}</div>`);
+    const sp = h('button', 'speaker', '🔊 發音'); sp.addEventListener('click', () => voice.playWord(item.id));
+    if (voice.has(item.id)) p.append(sp);
+    stage.append(p, h('div', 'card', sensesHtml(card)));
+    if (sen) {
+      const s = h('div', 'sentence', `${markSentence(sen.s, sen.t)}<div class="small muted" style="font-family:var(--f-zh)">${esc(sen.zh)}</div>`);
+      stage.append(s);
+    }
+    if (card.fix) stage.append(h('p', 'small muted', `註：${esc(card.fix)}`));
+    motion.enter(p, [...stage.children].slice(1));
+    const dock = h('div', 'dock');
+    dock.append(tapLabel('btn primary', '記住了，等一下考我', () => { session.done(item); answeredCount++; setProgress(); next(); }, { haptic: controlHaptic(S.settings.haptics) }));
+    stage.append(dock);
+    if (S.settings.speak !== 'off') voice.playWord(item.id);
+  }
+
+  function showQuestion(item) {
+    const card = S.cards[item.id], sen = S.sentences[item.id];
+    stage.replaceChildren();
+    const think = S.settings.mode === 'think' && item.kind === 'recog';
+    let prompt;
+    if (item.kind === 'recog') prompt = h('div', 'prompt', `<span class="kind">${item.role === 'firstquiz' ? '剛學的字' : item.role === 'relearn' ? '再考一次' : '這個字是什麼意思？'}</span><div class="word">${esc(card.w)}</div>`);
+    else if (item.kind === 'context') prompt = h('div', 'prompt', `<span class="kind">句子裡標出來的字是什麼意思？</span><div class="sentence">${markSentence(sen.s, sen.t)}</div>`);
+    else prompt = h('div', 'prompt', `<span class="kind">選出最適合填入空格的字</span><div class="sentence">${markSentence(sen.s, sen.t, 'blank')}</div>`);
+    const timer = h('div', 'timer', '<i></i>');
+    stage.append(prompt, timer);
+    if (S.settings.speak === 'before' && item.kind === 'recog') voice.playWord(item.id);
+
+    const t0 = performance.now();
+    let recallMs = null, raf = 0, over = false;
+    const limit = 2 * (median(S.meta.rt[item.kind] || []) ?? DEFAULT_MEDIAN[item.kind]);
+    const tick = () => { const e = performance.now() - t0; timer.firstChild.style.width = `${Math.min(100, (e / limit) * 100)}%`; if (!over && e < limit) raf = requestAnimationFrame(tick); };
+    if (!reduceMotion()) raf = requestAnimationFrame(tick);
+
+    const area = h('div', 'opts');
+    stage.append(area);
+    const showOptions = () => {
+      area.replaceChildren();
+      item.options.forEach((o, i) => {
+        const isAns = o.id === item.id;
+        const el = tapLabel(`opt${item.kind === 'cloze' ? ' en-opt' : ''}`, `<span class="bub">${'ABCD'[i]}</span><span>${esc(o.label)}</span>`, () => choose(o, el), { haptic: optionHaptic(S.settings.haptics, isAns) });
+        el.dataset.id = o.id;
+        area.append(el);
+      });
+      motion.choices([...area.children]);
+    };
+    motion.enter(prompt);
+    if (think) {
+      const rv = tapLabel('reveal', '<span>在心裡說出意思，想到就點這裡</span><span class="small muted">點下去的速度＝你想出來的速度</span>', () => { recallMs = performance.now() - t0; sfx.tap(); rv.remove(); showOptions(); }, { haptic: controlHaptic(S.settings.haptics) });
+      area.append(rv);
+    } else showOptions();
+
+    function choose(o, el) {
+      if (over) return;
+      over = true; cancelAnimationFrame(raf);
+      const rtMs = recallMs ?? performance.now() - t0;
+      const correct = o.id === item.id;
+      const res = session.answer(item, { correct, rtMs, at: new Date() });
+      if (!res) return;
+      answeredCount++; setProgress(); noteActivity();
+      persist(item.id, res.log);
+      area.querySelectorAll('.opt').forEach((n) => {
+        const id = Number(n.dataset.id);
+        n.classList.add(id === item.id ? 'right' : n === el ? 'wrong' : 'dim');
+      });
+      const rightRow = area.querySelector(`.opt[data-id="${item.id}"]`);
+      if (correct) { if (res.combo >= 3) sfx.combo(res.combo); else sfx.correct(); motion.correct(stage, el); }
+      else { sfx.wrong(); motion.wrong(stage, rightRow); }
+      setCombo(res.combo);
+      if (S.settings.speak === 'after') voice.playWord(item.id);
+      feedback(item, res, o, rtMs);
+    }
+  }
+
+  function feedback(item, res, chosen, rtMs) {
+    const card = S.cards[item.id], sen = S.sentences[item.id];
+    const fb = h('div', `fb${res.correct ? '' : ' bad'}`);
+    fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : '答錯'}</b><span class="num">${(rtMs / 1000).toFixed(1)} 秒</span><span class="small muted">${item.role === 'firstquiz' && res.correct ? '學起來了，明天再考一次' : item.role === 'relearn' && res.correct ? '記回來了' : speedLabel(res.correct, res.rating)}</span>`));
+    if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
+    if (sen && (item.kind !== 'context' || !res.correct)) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
+    if (sen) fb.append(h('div', 'small muted', esc(sen.zh)));
+    if (!res.correct) {
+      const other = S.cards[chosen.id];
+      const look = card.conf.includes(chosen.id);
+      fb.append(h('div', 'vs', `<div><b class="en">${esc(card.w)}</b><br><span class="small">${esc(meaningLabel(card))}</span></div><div><span class="pill ${look ? 'mark' : ''}">${look ? '易混字' : '你選的'}</span><br><b class="en">${esc(other.w)}</b><br><span class="small">${esc(meaningLabel(other))}</span></div>`));
+    }
+    const sp = h('button', 'speaker', '🔊 再聽一次'); sp.addEventListener('click', () => { voice.playWord(item.id); });
+    if (voice.has(item.id)) fb.append(sp);
+    stage.append(fb);
+    motion.feedback(fb);
+    const dock = h('div', 'dock');
+    let moved = false;
+    const go = () => { if (moved) return; moved = true; next(); };
+    dock.append(tapLabel('btn primary', res.correct ? '下一題' : '知道了，等一下再考我', go, { haptic: controlHaptic(S.settings.haptics) }));
+    stage.append(dock);
+    if (res.correct && S.settings.autoNext) setTimeout(go, 1100);
+  }
+
+  async function persist(id, log) {
+    try { await store.putState(id, S.states[id]); await store.logReview(log); } catch { if (!S.warned) { S.warned = true; toast('進度存不進去，請到「備份」匯出一份'); } }
+    saveMeta();
+  }
+
+  function finish() {
+    S.inSession = false; keepAwake(false); voice.stop();
+    sfx.finish();
+    const st = session.stats;
+    const acc = st.correct + st.wrong ? Math.round((st.correct / (st.correct + st.wrong)) * 100) : 100;
+    const mins = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
+    const end = h('div', 'end');
+    end.innerHTML = `<p class="kind">今天這輪完成</p><div class="score">0%</div><p class="muted">答對率</p>`
+      + `<div class="stats3"><div><b>${st.learned}</b><span class="small">新學會</span></div><div><b>${st.reviewed}</b><span class="small">複習</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`
+      + `<p class="small muted">花了約 ${mins} 分鐘。連續 ${streak()} 天。</p>`;
+    const home = h('button', 'btn primary', '回首頁'); home.addEventListener('click', () => { location.hash = ''; route(); });
+    end.append(home);
+    stage.replaceChildren(end); topBar.remove();
+    motion.finish(end, end.querySelector('.score'), acc, '%');
+    saveMeta();
+  }
+
+  next();
+}
+
+/* ---------- 60-second sprint (practice only, does not change the schedule) ---------- */
+function runSprint() {
+  S.inSession = true; keepAwake(true);
+  const learned = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s);
+  const weight = (c) => { const m = S.states[c.id].m || {}; const r = median(m.rts || []) ?? 3000; return r / 1000 + (m.miss || 0); };
+  const pool = learned.map((c) => ({ c, w: weight(c) }));
+  const pick = () => { const tot = pool.reduce((a, b) => a + b.w, 0); let x = Math.random() * tot; for (const p of pool) { x -= p.w; if (x <= 0) return p.c; } return pool[0].c; };
+  let score = 0, combo = 0, last = -1;
+  const misses = [];
+  const endAt = Date.now() + SPRINT_MS;
+  const wrap = h('div', 'session');
+  const topBar = h('div', 's-top');
+  const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', '結束挑戰');
+  const bar = h('div', 's-bar', '<i style="transform:scaleX(1)"></i>');
+  const sc = h('div', 'combo', '0');
+  topBar.append(close, bar, sc);
+  const stage = h('div', 'stage');
+  wrap.append(topBar, stage); screen(wrap);
+  let done = false, timerId = 0;
+  close.addEventListener('click', () => end());
+  const tick = () => { const left = endAt - Date.now(); bar.firstChild.style.transform = `scaleX(${Math.max(0, left / SPRINT_MS)})`; if (left <= 0) return end(); timerId = requestAnimationFrame(tick); };
+  timerId = requestAnimationFrame(tick);
+
+  function q() {
+    if (done) return;
+    let c = pick(); if (c.id === last && pool.length > 1) c = pick(); last = c.id;
+    const opts = pickOptions(c, 'recog', { cards: S.cards, states: S.states, rng, sentences: S.sentences });
+    stage.replaceChildren(h('div', 'prompt', `<span class="kind">快！</span><div class="word">${esc(c.w)}</div>`));
+    const area = h('div', 'opts'); stage.append(area);
+    opts.forEach((o, i) => {
+      const el = tapLabel('opt', `<span class="bub">${'ABCD'[i]}</span><span>${esc(o.label)}</span>`, () => {
+        if (done) return;
+        const ok = o.id === c.id;
+        if (ok) { score++; combo++; if (combo >= 3) sfx.combo(combo); else sfx.correct(); el.classList.add('right'); motion.correct(stage, el); }
+        else { combo = 0; sfx.wrong(); el.classList.add('wrong'); misses.push(c.id); motion.wrong(stage, area.querySelector(`.opt[data-id="${c.id}"]`)); }
+        sc.textContent = String(score); motion.combo(sc);
+        setTimeout(q, ok ? 180 : 650);
+      }, { haptic: optionHaptic(S.settings.haptics, o.id === c.id) });
+      el.dataset.id = o.id;
+      area.append(el);
+    });
+    motion.choices([...area.children]);
+  }
+  function end() {
+    if (done) return; done = true; cancelAnimationFrame(timerId); keepAwake(false); S.inSession = false;
+    sfx.finish();
+    const best = Math.max(S.meta.bestSprint || 0, score); const isBest = score > (S.meta.bestSprint || 0);
+    S.meta.bestSprint = best; saveMeta();
+    const e = h('div', 'end');
+    e.innerHTML = `<p class="kind">60 秒速度挑戰</p><div class="score">0</div><p class="muted">${isBest ? '新紀錄！' : `最佳紀錄 ${best}`}</p>`;
+    const uniq = [...new Set(misses)];
+    if (uniq.length) e.append(h('div', 'card', `<b>答錯的字</b>${uniq.map((id) => `<div class="list-row"><span class="en">${esc(S.cards[id].w)}</span><span class="small">${esc(meaningLabel(S.cards[id]))}</span></div>`).join('')}`));
+    const b = h('button', 'btn primary', '回首頁'); b.addEventListener('click', () => { location.hash = ''; route(); });
+    e.append(b); stage.replaceChildren(e); topBar.remove();
+    motion.finish(e, e.querySelector('.score'), score);
+  }
+  q();
+}
+
+/* ---------- settings ---------- */
+function seg(name, value, choices, onPick) {
+  const s = h('div', 'seg'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', name);
+  for (const [v, label] of choices) {
+    const b = h('button', null, label); b.type = 'button'; b.setAttribute('aria-pressed', String(v === value));
+    b.addEventListener('click', () => { s.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', 'false')); b.setAttribute('aria-pressed', 'true'); onPick(v); });
+    s.append(b);
+  }
+  return s;
+}
+function row(title, hint, control) {
+  const r = h('div', 'set-row');
+  r.append(h('div', null, `<div>${title}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}`), control);
+  return r;
+}
+function settingsView() {
+  const st = S.settings;
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '設定')); wrap.append(top);
+  const c1 = h('section', 'card');
+  const step = h('div', 'stepper');
+  const out = h('output', null, String(st.newPerDay));
+  const minus = h('button', null, '−'), plus = h('button', null, '＋');
+  minus.setAttribute('aria-label', '減少'); plus.setAttribute('aria-label', '增加');
+  const setN = (n) => { st.newPerDay = Math.max(5, Math.min(60, n)); out.textContent = st.newPerDay; saveSettings(); };
+  minus.addEventListener('click', () => setN(st.newPerDay - 5)); plus.addEventListener('click', () => setN(st.newPerDay + 5));
+  step.append(minus, out, plus);
+  c1.append(row('每天新字數', '25 個約 2/10 學完；複習太多時會自動少給新字', step));
+  c1.append(row('作答方式', '先想再選：先在心裡說出意思再看選項', seg('作答方式', st.mode, [['think', '先想再選'], ['direct', '直接選']], (v) => { st.mode = v; saveSettings(); })));
+  c1.append(row('答對自動下一題', '1 秒後自動跳；答錯一定停下來看', (() => { const i = h('input', 'switch-input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.checked = st.autoNext; i.addEventListener('change', () => { st.autoNext = i.checked; saveSettings(); }); return i; })()));
+  wrap.append(c1);
+
+  const c2 = h('section', 'card');
+  c2.append(row('震動', 'iPhone 網頁只能在手指點下時「喀」一下', seg('震動', st.haptics, [['all', '全部'], ['wrong', '只在答錯'], ['off', '關']], (v) => { st.haptics = v; saveSettings(); })));
+  const vol = h('input'); vol.type = 'range'; vol.min = 0; vol.max = 100; vol.value = Math.round(st.volume * 100); vol.setAttribute('aria-label', '音效音量');
+  vol.addEventListener('change', () => { st.volume = vol.value / 100; saveSettings(); sfx.correct(); });
+  c2.append(row('音效音量', null, vol));
+  c2.append(row('靜音鍵下也出聲', '關：跟著手機側邊靜音鍵', (() => { const i = h('input', 'switch-input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.checked = st.playback; i.addEventListener('change', () => { st.playback = i.checked; saveSettings(); }); return i; })()));
+  c2.append(row('單字發音', null, seg('單字發音', st.speak, [['after', '答完後'], ['before', '出題時'], ['off', '不唸']], (v) => { st.speak = v; saveSettings(); })));
+  wrap.append(c2);
+
+  const c3 = h('section', 'card');
+  const date = h('input'); date.type = 'date'; date.value = st.examDate; date.setAttribute('aria-label', '考試日期');
+  date.addEventListener('change', () => { if (date.value) { st.examDate = date.value; saveSettings(); } });
+  c3.append(row('考試日期', '考前 14 天會自動排「考前總複習」', date));
+  wrap.append(c3);
+
+  const c4 = h('section', 'card');
+  c4.append(h('p', 'small muted', '重設會刪掉這支手機上的全部學習紀錄。建議先到「備份」匯出一份。'));
+  const reset = h('button', 'btn ghost', '重設全部進度');
+  reset.addEventListener('click', () => {
+    if (reset.dataset.armed) {
+      (async () => { await store.importBackup(JSON.stringify({ app: 'miaoren', v: 1, settings: S.settings, meta: {}, states: {}, log: [] })); S.states = {}; S.meta = { rt: { recog: [], context: [], cloze: [] } }; toast('已重設'); location.hash = ''; route(); })();
+    } else { reset.dataset.armed = '1'; reset.textContent = '確定要刪掉？再按一次'; reset.classList.add('mark'); }
+  });
+  c4.append(reset);
+  wrap.append(c4);
+  wrap.append(h('p', 'small muted', `秒認 · 1693 張卡（原卡 1725 筆，重複字已合併）· ${S.persisted ? '已申請長期保存' : '未取得長期保存'}`));
+  return wrap;
+}
+
+/* ---------- stats ---------- */
+function statsView() {
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '統計')); wrap.append(top);
+  const learned = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s);
+  const c1 = h('section', 'card');
+  c1.innerHTML = `<div class="stats3"><div><b>${learned.length}</b><span class="small">已學</span></div><div><b>${streak()}</b><span class="small">連續天數</span></div><div><b>${S.meta.bestSprint || 0}</b><span class="small">60 秒最佳</span></div></div>`;
+  wrap.append(c1);
+
+  const c2 = h('section', 'card'); c2.append(h('h3', null, '未來 7 天要複習的字數'));
+  const fc = h('div', 'forecast');
+  const counts = Array.from({ length: 7 }, (_, i) => { const k = addDays(today(), i); return learned.filter((c) => { const dk = dayKey(new Date(S.states[c.id].s.due)); return i === 0 ? dk <= k : dk === k; }).length; });
+  const mx = Math.max(1, ...counts);
+  counts.forEach((n, i) => { const k = addDays(today(), i); fc.append(h('div', null, `<span class="num">${n}</span><i style="height:${(n / mx) * 80}%"></i><span>${i ? fmtDate(k) : '今天'}</span>`)); });
+  c2.append(fc); wrap.append(c2);
+
+  const slow = learned.map((c) => ({ c, r: median((S.states[c.id].m || {}).rts || []) })).filter((x) => x.r).sort((a, b) => b.r - a.r).slice(0, 20);
+  const miss = learned.map((c) => ({ c, n: (S.states[c.id].m || {}).miss || 0 })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 20);
+  const list = (title, arr, val) => { const s = h('section', 'card'); s.append(h('h3', null, title)); const l = h('div', 'list'); if (!arr.length) l.append(h('p', 'small muted', '還沒有資料')); arr.forEach((x) => l.append(h('div', 'list-row', `<span><b class="en">${esc(x.c.w)}</b> <span class="small muted">${esc(meaningLabel(x.c))}</span></span><span class="num small">${val(x)}</span>`))); s.append(l); return s; };
+  wrap.append(list('反應最慢的 20 個字', slow, (x) => `${(x.r / 1000).toFixed(1)} 秒`));
+  wrap.append(list('最常答錯的 20 個字', miss, (x) => `${x.n} 次`));
+
+  const c5 = h('section', 'card'); c5.append(h('h3', null, '各課進度'));
+  const units = h('div', 'units');
+  const byUnit = new Map();
+  for (const c of S.cards) { const u = byUnit.get(c.unit) || { t: 0, l: 0 }; u.t++; if (S.states[c.id] && S.states[c.id].s) u.l++; byUnit.set(c.unit, u); }
+  [...byUnit.entries()].sort((a, b) => a[0] - b[0]).forEach(([u, v]) => units.append(h('div', 'unit', `第 ${u} 課<div class="progress"><i style="width:${(v.l / v.t) * 100}%"></i></div><span class="num">${v.l}/${v.t}</span>`)));
+  c5.append(units); wrap.append(c5);
+  return wrap;
+}
+
+/* ---------- backup ---------- */
+function backupView() {
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '備份')); wrap.append(top);
+  const c1 = h('section', 'card');
+  c1.append(h('p', null, '進度只存在這支手機。每週匯出一次備份檔，存到「檔案」或傳到雲端，換手機或資料被清掉時可以救回來。'));
+  if (S.meta.lastBackup) c1.append(h('p', 'small muted', `上次備份：${new Date(S.meta.lastBackup).toLocaleString('zh-TW')}`));
+  const ex = h('button', 'btn primary', '匯出備份檔');
+  ex.addEventListener('click', async () => {
+    const text = await store.exportBackup();
+    const name = `秒認備份-${today().replaceAll('-', '')}.json`;
+    const file = new File([text], name, { type: 'application/json' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
+      else { const a = h('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); }
+      S.meta.lastBackup = new Date().toISOString(); saveMeta(); toast('已匯出');
+    } catch (e) { if (e && e.name !== 'AbortError') toast('匯出失敗，請再試一次'); }
+  });
+  c1.append(ex); wrap.append(c1);
+
+  const c2 = h('section', 'card');
+  c2.append(h('p', null, '匯入會用備份檔<b>取代</b>這支手機目前的進度。'));
+  const f = h('input'); f.type = 'file'; f.accept = 'application/json,.json'; f.id = 'imp';
+  const lab = h('label', 'btn ghost', '選擇備份檔匯入'); lab.htmlFor = 'imp'; f.hidden = true;
+  f.addEventListener('change', async () => {
+    const file = f.files[0]; if (!file) return;
+    try {
+      const n = await store.importBackup(await file.text());
+      S.states = await store.getStates(); S.settings = { ...DEFAULTS, ...(await store.getSettings()) };
+      S.meta = (await store.getKV('meta')) || {}; S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] };
+      applySettings(); toast(`已匯入 ${n} 個字的進度`); location.hash = ''; route();
+    } catch (e) { toast(e.message || '匯入失敗'); }
+  });
+  c2.append(lab, f); wrap.append(c2);
+  return wrap;
+}
+
+boot().catch((e) => { console.error(e); screen(errorView('發生錯誤：' + (e && e.message ? e.message : e))); });

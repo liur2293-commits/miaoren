@@ -22,7 +22,7 @@ export function median(values, n = 200) {
 /** Label shown to the learner for a response time. */
 export function speedLabel(correct, rating) {
   if (!correct) return '答錯，等一下再考一次';
-  if (rating === 4) return '秒答';
-  if (rating === 3) return '答對';
+  if (rating === 4) return '秒答！';
+  if (rating === 3) return '速度不錯';
   return '會，但有點慢，會提早再考';
 }
