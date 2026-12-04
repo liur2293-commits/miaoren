@@ -177,3 +177,24 @@ test('session: double answer on one item is ignored', () => {
   assert.ok(r1 && !r2);
   assert.equal(s.next(), null);
 });
+
+test('session: mixed test asks each card once, wrong answers are not repeated, new words answered right count as known', () => {
+  const cards = makeCards(60);
+  const states = { 3: { s: review(null, 3, new Date(2026, 11, 1, 20)), m: { first: '2026-12-01' } } };
+  const before = states[3].s.due;
+  const s = createSession({ cards, states, queue: { due: [], fresh: [], sweep: [], test: [3, 10, 20] }, settings: { ...base, mode: 'direct' }, now: NOW, rng: seeded(9) });
+  const seen = [];
+  let item;
+  while ((item = s.next())) {
+    seen.push(item.id);
+    assert.ok(['recog', 'context', 'cloze'].includes(item.kind));
+    s.answer(item, { correct: item.id !== 20, rtMs: 1500, at: NOW });
+  }
+  assert.deepEqual(seen, [3, 10, 20]);
+  assert.notEqual(states[3].s.due, before);
+  assert.ok(states[10].s);
+  assert.equal(states[10].m.first, TODAY);
+  assert.ok(!states[20] || !states[20].s);
+  assert.deepEqual(s.stats.wrongIds, [20]);
+  assert.equal(s.stats.known, 1);
+});

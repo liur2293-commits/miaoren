@@ -1,11 +1,11 @@
 // Offline support: the app shell is cached on install; the word bundle is refreshed from the network when possible;
 // recordings are cached the first time they play.
-const SHELL = 'miaoren-shell-v3';
+const SHELL = 'miaoren-shell-v4';
 const AUDIO = 'miaoren-audio-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/crypto.js', 'js/queue.js', 'js/session.js', 'js/day.js', 'js/fsrs-wrap.js',
-  'js/grade.js', 'js/options.js', 'js/sfx.js', 'js/haptics.js', 'js/audio.js', 'js/motion.js', 'js/vendor/ts-fsrs.mjs', 'js/vendor/gsap.min.js',
+  'js/grade.js', 'js/options.js', 'js/sfx.js', 'js/haptics.js', 'js/audio.js', 'js/motion.js', 'js/intro.js', 'js/vendor/ts-fsrs.mjs', 'js/vendor/gsap.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

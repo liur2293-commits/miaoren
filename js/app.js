@@ -9,8 +9,9 @@ import { tapLabel, optionHaptic, controlHaptic } from './haptics.js';
 import { meaningLabel, pickOptions } from './options.js';
 import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js';
 import { motion } from './motion.js';
+import { playIntro } from './intro.js';
 
-const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true };
+const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true };
 const BUNDLE_URL = 'data/bundle.bin';
 const SPRINT_MS = 60000;
 
@@ -62,6 +63,9 @@ const learnedCount = () => S.cards.reduce((n, c) => n + (S.states[c.id] && S.sta
 async function sha(buf) { const d = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join(''); }
 
 async function boot() {
+  let introOn = true;
+  try { const saved = JSON.parse(localStorage.getItem('miaoren-intro') ?? 'true'); introOn = saved !== false; } catch { /* ignore */ }
+  playIntro({ enabled: introOn });                       // runs while the data loads underneath
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('controllerchange', () => toast('已更新到新版本'));
@@ -102,6 +106,7 @@ function route() {
   if (v === 'settings') return screen(settingsView());
   if (v === 'stats') return screen(statsView());
   if (v === 'backup') return screen(backupView());
+  if (v === 'mix') return screen(mixView());
   return screen(homeView());
 }
 window.addEventListener('hashchange', () => { if (S.cards.length && !S.inSession) route(); });
@@ -184,6 +189,7 @@ function homeView() {
     card.append(h('p', null, '<b>今天的份量完成了。</b>明天再來，間隔一天複習記得最牢。'));
   }
   if (learned >= 8) card.append(tapLabel('btn ghost', '60 秒速度挑戰', () => { sfx.unlock(); runSprint(); }, { haptic: controlHaptic(S.settings.haptics) }));
+  card.append(tapLabel('btn ghost', '全部混考（不分課）', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
   frag.append(card);
 
   const prog = h('section', 'card');
@@ -210,10 +216,10 @@ async function keepAwake(on) {
   } catch { /* not allowed */ }
 }
 
-function runSession(q) {
+function runSession(q, mode = 'daily') {
   S.inSession = true; keepAwake(true);
   const session = createSession({ cards: S.cards, states: S.states, queue: q, settings: S.settings, now: new Date(), rng, sentences: S.sentences, rt: S.meta.rt });
-  const total = q.due.length + q.sweep.length + q.fresh.length * 2;
+  const total = q.due.length + q.sweep.length + q.fresh.length * 2 + (q.test ? q.test.length : 0);
   let answeredCount = 0;
   const startedAt = Date.now();
 
@@ -369,6 +375,7 @@ function runSession(q) {
     const acc = st.correct + st.wrong ? Math.round((st.correct / (st.correct + st.wrong)) * 100) : 100;
     const mins = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
     const end = h('div', 'end');
+    if (mode === 'test') return finishTest(st, acc, mins, end);
     end.innerHTML = `<p class="kind">今天這輪完成</p><div class="score">0%</div><p class="muted">答對率</p>`
       + `<div class="stats3"><div><b>${st.learned}</b><span class="small">新學會</span></div><div><b>${st.reviewed}</b><span class="small">複習</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`
       + `<p class="small muted">花了約 ${mins} 分鐘。連續 ${streak()} 天。</p>`;
@@ -379,7 +386,52 @@ function runSession(q) {
     saveMeta();
   }
 
+  function finishTest(st, acc, mins, end) {
+    const n = st.correct + st.wrong;
+    S.meta.lastMix = { at: new Date().toISOString(), n, acc };
+    end.innerHTML = `<p class="kind">全部混考結果</p><div class="score">0%</div><p class="muted">答對 ${st.correct} / ${n} 題，花了約 ${mins} 分鐘</p>`
+      + `<div class="stats3"><div><b>${st.wrong}</b><span class="small">答錯</span></div><div><b>${st.known}</b><span class="small">新字已會</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`;
+    const wrong = [...new Set(st.wrongIds)].map((id) => S.cards[id]);
+    if (wrong.length) {
+      const box = h('div', 'card');
+      box.style.textAlign = 'left';
+      box.append(h('b', null, '答錯的字（已學過的會提早再複習）'));
+      wrong.forEach((c) => box.append(h('div', 'list-row', `<span class="en"><b>${esc(c.w)}</b></span><span class="small">${esc(meaningLabel(c))}</span>`)));
+      end.append(box);
+    }
+    const again = h('button', 'btn ghost', '再考一次'); again.addEventListener('click', () => { location.hash = '#mix'; route(); });
+    const home = h('button', 'btn primary', '回首頁'); home.addEventListener('click', () => { location.hash = ''; route(); });
+    end.append(again, home);
+    stage.replaceChildren(end); topBar.remove();
+    motion.finish(end, end.querySelector('.score'), acc, '%');
+    saveMeta();
+  }
+
   next();
+}
+
+/* ---------- mixed test across all lessons ---------- */
+function mixView() {
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '全部混考')); wrap.append(top);
+  const learnedIds = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s).map((c) => c.id);
+  const opt = { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
+  const c1 = h('section', 'card');
+  c1.append(h('p', null, '不分課數，從單字表隨機抽題，題型混合「看字選意思」「句中認字」「例句填空」，每題只考一次。'));
+  c1.append(row('出題範圍', learnedIds.length < 20 ? '學過 20 個字以上才能只考學過的' : null, seg('出題範圍', opt.scope,
+    [['all', `全部 ${S.cards.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : [])], (v) => { opt.scope = v; })));
+  c1.append(row('題數', null, seg('題數', opt.n, [[20, '20'], [50, '50'], [100, '100']], (v) => { opt.n = v; })));
+  c1.append(h('p', 'small muted', '計分方式：學過的字照常算進複習排程，答錯會提早再考；還沒學的字答對，就當作你已經會了，不用再從頭學；答錯的新字之後照正常進度學。'));
+  wrap.append(c1);
+  wrap.append(tapLabel('btn primary big-start', '開始混考', () => {
+    sfx.unlock();
+    const pool = (opt.scope === 'learned' ? learnedIds : S.cards.map((c) => c.id)).slice();
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const all = S.cards.every((c) => S.states[c.id] && S.states[c.id].s);
+    runSession({ due: [], fresh: [], sweep: [], test: pool.slice(0, opt.n), retention: all ? 0.95 : 0.9 }, 'test');
+  }, { haptic: controlHaptic(S.settings.haptics) }));
+  if (S.meta.lastMix) wrap.append(h('p', 'small muted', `上次混考：${new Date(S.meta.lastMix.at).toLocaleDateString('zh-TW')}，${S.meta.lastMix.n} 題答對 ${S.meta.lastMix.acc}%`));
+  return wrap;
 }
 
 /* ---------- 60-second sprint (practice only, does not change the schedule) ---------- */
@@ -486,6 +538,7 @@ function settingsView() {
   const date = h('input'); date.type = 'date'; date.value = st.examDate; date.setAttribute('aria-label', '考試日期');
   date.addEventListener('change', () => { if (date.value) { st.examDate = date.value; saveSettings(); } });
   c3.append(row('考試日期', '考前 14 天會自動排「考前總複習」', date));
+  c3.append(row('開場動畫', '打開 App 時單字炸開的動畫，點一下可跳過', (() => { const i = h('input', 'switch-input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.checked = st.intro !== false; i.addEventListener('change', () => { st.intro = i.checked; saveSettings(); try { localStorage.setItem('miaoren-intro', JSON.stringify(i.checked)); } catch { /* ignore */ } }); return i; })()));
   wrap.append(c3);
 
   const c4 = h('section', 'card');

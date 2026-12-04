@@ -21,14 +21,15 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
   // reviews interleaved with new words: 4 reviews, 1 new word, ...
   const reviews = [...queue.due, ...queue.sweep].map((id) => mk(id, null, 'review'));
   const fresh = queue.fresh.map((id) => mk(id, 'learn', 'learn'));
-  const list = [];
+  // a mixed test: the given cards in the given order, each asked once, no learn cards
+  const list = (queue.test || []).map((id) => mk(id, null, 'test'));
   while (reviews.length || fresh.length) {
     for (let i = 0; i < REVIEWS_PER_NEW && reviews.length; i++) list.push(reviews.shift());
     if (fresh.length) list.push(fresh.shift());
   }
   let pos = 0;
   const missedNew = new Set();
-  const stats = { reviewed: 0, learned: 0, correct: 0, wrong: 0, combo: 0, best: 0 };
+  const stats = { reviewed: 0, learned: 0, correct: 0, wrong: 0, combo: 0, best: 0, wrongIds: [], known: 0 };
 
   function insertLater(item) {
     const gap = 3 + Math.floor(rng() * 3);               // 3..5 cards later
@@ -44,8 +45,14 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
     return r < 1 / 3 ? 'recog' : r < 2 / 3 ? 'context' : 'cloze';
   }
 
+  function testKind(id) {
+    if (!(sentences[id] && sentences[id].s)) return 'recog';
+    const r = rng();
+    return r < 0.5 ? 'recog' : r < 0.75 ? 'context' : 'cloze';
+  }
+
   function prepare(item) {
-    if (item.kind === null) item.kind = kindFor(item.id);
+    if (item.kind === null) item.kind = item.role === 'test' ? testKind(item.id) : kindFor(item.id);
     if (item.kind !== 'learn' && !item.options) {
       item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences });
     }
@@ -91,6 +98,18 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
         state = review(prev.s, rating, at, { retention });
         stats.reviewed++;
         if (!correct) insertLater(mk(item.id, 'recog', 'relearn'));
+      } else if (item.role === 'test') {
+        // learned word: an extra review on the schedule; new word answered right: counts as already known
+        if (!correct) stats.wrongIds.push(item.id);
+        if (prev.s) {
+          const med = median(rt[item.kind] || []) ?? DEFAULT_MEDIAN[item.kind];
+          rating = grade({ correct, rtMs, medianMs: med, reps: prev.s.reps || 0 });
+          state = review(prev.s, rating, at, { retention });
+          stats.reviewed++;
+        } else if (correct) {
+          rating = 3; state = review(null, 3, at, { retention });
+          m.first = today; stats.known++;
+        }
       } else if (item.role === 'relearn') {
         if (!correct) insertLater(mk(item.id, 'recog', 'relearn'));
       }
