@@ -1,15 +1,15 @@
-import { createStore } from './store.js';
-import { decryptBundle } from './crypto.js';
-import { buildQueue, estimateMinutes } from './queue.js';
-import { createSession } from './session.js';
-import { dayKey, daysBetween, addDays } from './day.js';
-import { sfx } from './sfx.js';
-import { voice } from './audio.js';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js';
-import { meaningLabel, pickOptions } from './options.js';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js';
-import { motion } from './motion.js';
-import { playIntro } from './intro.js';
+import { createStore } from './store.js?v=mx938bmj';
+import { decryptBundle } from './crypto.js?v=mx938bmj';
+import { buildQueue, estimateMinutes } from './queue.js?v=mx938bmj';
+import { createSession } from './session.js?v=mx938bmj';
+import { dayKey, daysBetween, addDays } from './day.js?v=mx938bmj';
+import { sfx } from './sfx.js?v=mx938bmj';
+import { voice } from './audio.js?v=mx938bmj';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mx938bmj';
+import { meaningLabel, pickOptions } from './options.js?v=mx938bmj';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mx938bmj';
+import { motion } from './motion.js?v=mx938bmj';
+import { playIntro } from './intro.js?v=mx938bmj';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -234,6 +234,24 @@ function runSession(q, mode = 'daily') {
   wrap.append(topBar, stage);
   screen(wrap);
 
+  // Tap anything that is not a control: the word is read out. Tap the sentence: the sentence is read out.
+  let say = null;                          // { id, ask (question still open), kind, onTap }
+  wrap.classList.add('tap-say');
+  wrap.addEventListener('click', (e) => {
+    if (!say || e.target.closest('label, button, a, input, select, .s-top, .dock, .opt, .reveal')) return;
+    const { id } = say;
+    if (say.ask && say.kind === 'cloze') return;          // hearing the word would give the answer away
+    if (say.onTap) say.onTap();
+    const line = e.target.closest('[data-say="s"]');
+    if (line && voice.has(id, 's')) { voice.playSentence(id); pulse(line); }
+    else if (voice.has(id)) { voice.playWord(id); pulse(stage.querySelector('.word') || stage.querySelector('[data-say="w"]')); }
+  });
+  function pulse(el) {
+    if (!el || reduceMotion()) return;
+    el.classList.remove('saying'); void el.offsetWidth; el.classList.add('saying');
+  }
+  const sayHint = () => h('p', 'small muted say-hint', '點空白處聽單字・點例句聽例句');
+
   function leave() { S.inSession = false; voice.stop(); keepAwake(false); saveMeta(); location.hash = ''; route(); }
   function setProgress() { motion.bar(bar.firstChild, answeredCount / Math.max(1, total)); }
   function setCombo(n) {
@@ -252,12 +270,13 @@ function runSession(q, mode = 'daily') {
   function showLearn(item) {
     const card = S.cards[item.id], sen = S.sentences[item.id];
     stage.replaceChildren();
+    say = { id: item.id, ask: false, kind: 'learn' };
     const p = h('div', 'prompt', `<span class="kind">新字</span><div class="word">${esc(card.w)}</div>`);
-    const sp = h('button', 'speaker', '🔊 發音'); sp.addEventListener('click', () => voice.playWord(item.id));
-    if (voice.has(item.id)) p.append(sp);
+    if (voice.has(item.id)) p.append(sayHint());
     stage.append(p, h('div', 'card', sensesHtml(card)));
     if (sen) {
       const s = h('div', 'sentence', `${markSentence(sen.s, sen.t)}<div class="small muted" style="font-family:var(--f-zh)">${esc(sen.zh)}</div>`);
+      s.dataset.say = 's';
       stage.append(s);
     }
     if (card.fix) stage.append(h('p', 'small muted', `註：${esc(card.fix)}`));
@@ -265,7 +284,7 @@ function runSession(q, mode = 'daily') {
     const dock = h('div', 'dock');
     dock.append(tapLabel('btn primary', '記住了，等一下考我', () => { session.done(item); answeredCount++; setProgress(); next(); }, { haptic: controlHaptic(S.settings.haptics) }));
     stage.append(dock);
-    if (S.settings.speak !== 'off') voice.playWord(item.id);
+    if (S.settings.speak !== 'off') voice.playAll(item.id);
   }
 
   function showQuestion(item) {
@@ -277,6 +296,8 @@ function runSession(q, mode = 'daily') {
     else if (item.kind === 'context') prompt = h('div', 'prompt', `<span class="kind">句子裡標出來的字是什麼意思？</span><div class="sentence">${markSentence(sen.s, sen.t)}</div>`);
     else prompt = h('div', 'prompt', `<span class="kind">選出最適合填入空格的字</span><div class="sentence">${markSentence(sen.s, sen.t, 'blank')}</div>`);
     const timer = h('div', 'timer', '<i></i>');
+    say = { id: item.id, ask: true, kind: item.kind };
+    if (item.kind === 'context') prompt.querySelector('.sentence').dataset.say = 's';
     stage.append(prompt, timer);
     if (S.settings.speak === 'before' && item.kind === 'recog') voice.playWord(item.id);
 
@@ -321,7 +342,8 @@ function runSession(q, mode = 'daily') {
       if (correct) { if (res.combo >= 3) sfx.combo(res.combo); else sfx.correct(); motion.correct(stage, el); }
       else { sfx.wrong(); motion.wrong(stage, rightRow); }
       setCombo(res.combo);
-      if (S.settings.speak === 'after') voice.playWord(item.id);
+      // a quick right answer moves on by itself, so only the word; otherwise the word and then its sentence
+      if (S.settings.speak === 'after') { if (correct && S.settings.autoNext) voice.playWord(item.id); else voice.playAll(item.id); }
       feedback(item, res, o, rtMs);
     }
   }
@@ -330,18 +352,19 @@ function runSession(q, mode = 'daily') {
     const card = S.cards[item.id], sen = S.sentences[item.id];
     const fb = h('div', `fb${res.correct ? '' : ' bad'}`);
     fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : '答錯'}</b><span class="num">${(rtMs / 1000).toFixed(1)} 秒</span><span class="small muted">${item.role === 'firstquiz' && res.correct ? '學起來了，明天再考一次' : item.role === 'relearn' && res.correct ? '記回來了' : speedLabel(res.correct, res.rating)}</span>`));
-    if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
+    if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en" data-say="w">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
     if (sen && (item.kind !== 'context' || !res.correct)) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
     if (sen) fb.append(h('div', 'small muted', esc(sen.zh)));
+    fb.querySelectorAll(':scope > .en, :scope > .small.muted').forEach((n) => { n.dataset.say = 's'; });
     if (!res.correct) {
       const other = S.cards[chosen.id];
       const look = card.conf.includes(chosen.id);
       fb.append(h('div', 'vs', `<div><b class="en">${esc(card.w)}</b><br><span class="small">${esc(meaningLabel(card))}</span></div><div><span class="pill ${look ? 'mark' : ''}">${look ? '易混字' : '你選的'}</span><br><b class="en">${esc(other.w)}</b><br><span class="small">${esc(meaningLabel(other))}</span></div>`));
     }
-    let hold = false;                       // touching the panel's buttons stops the automatic next card
+    let hold = false;                       // listening again or flagging stops the automatic next card
+    say = { id: item.id, ask: false, kind: item.kind, onTap: () => { hold = true; } };
     const tools = h('div', 'row');
-    const sp = h('button', 'speaker', '🔊 再聽一次'); sp.addEventListener('click', () => { hold = true; voice.playWord(item.id); });
-    if (voice.has(item.id)) tools.append(sp);
+    tools.style.alignItems = 'center';
     const flagged = () => (S.meta.flags || []).includes(item.id);
     const fl = h('button', 'speaker', flagged() ? '已標記' : '這張卡怪怪的');
     fl.addEventListener('click', () => {
@@ -352,6 +375,7 @@ function runSession(q, mode = 'daily') {
       if (flagged()) toast('已標記，可到「統計」頁複製清單給我');
     });
     tools.append(fl);
+    if (voice.has(item.id)) tools.append(sayHint());
     fb.append(tools);
     stage.append(fb);
     motion.feedback(fb);
@@ -369,6 +393,7 @@ function runSession(q, mode = 'daily') {
   }
 
   function finish() {
+    say = null;
     S.inSession = false; keepAwake(false); voice.stop();
     sfx.finish();
     const st = session.stats;
@@ -531,7 +556,7 @@ function settingsView() {
   vol.addEventListener('change', () => { st.volume = vol.value / 100; saveSettings(); sfx.correct(); });
   c2.append(row('音效音量', null, vol));
   c2.append(row('靜音鍵下也出聲', '關：跟著手機側邊靜音鍵', (() => { const i = h('input', 'switch-input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.checked = st.playback; i.addEventListener('change', () => { st.playback = i.checked; saveSettings(); }); return i; })()));
-  c2.append(row('單字發音', null, seg('單字發音', st.speak, [['after', '答完後'], ['before', '出題時'], ['off', '不唸']], (v) => { st.speak = v; saveSettings(); })));
+  c2.append(row('自動播放發音', '新字和答錯時，唸完單字會接著唸例句；隨時點空白處可以重聽', seg('自動播放發音', st.speak, [['after', '答完後'], ['before', '出題時'], ['off', '不唸']], (v) => { st.speak = v; saveSettings(); })));
   wrap.append(c2);
 
   const c3 = h('section', 'card');

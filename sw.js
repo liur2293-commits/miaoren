@@ -1,19 +1,22 @@
 // Offline support: the app shell is cached on install; the word bundle is refreshed from the network when possible;
 // recordings are cached the first time they play.
-const SHELL = 'miaoren-shell-v4';
+const SHELL = 'miaoren-shell-mx938bmj';
 const AUDIO = 'miaoren-audio-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/store.js', 'js/crypto.js', 'js/queue.js', 'js/session.js', 'js/day.js', 'js/fsrs-wrap.js',
-  'js/grade.js', 'js/options.js', 'js/sfx.js', 'js/haptics.js', 'js/audio.js', 'js/motion.js', 'js/intro.js', 'js/vendor/ts-fsrs.mjs', 'js/vendor/gsap.min.js',
+  'js/app.js?v=mx938bmj', 'js/store.js?v=mx938bmj', 'js/crypto.js?v=mx938bmj', 'js/queue.js?v=mx938bmj', 'js/session.js?v=mx938bmj', 'js/day.js?v=mx938bmj', 'js/fsrs-wrap.js?v=mx938bmj',
+  'js/grade.js?v=mx938bmj', 'js/options.js?v=mx938bmj', 'js/sfx.js?v=mx938bmj', 'js/haptics.js?v=mx938bmj', 'js/audio.js?v=mx938bmj', 'js/motion.js?v=mx938bmj', 'js/intro.js?v=mx938bmj', 'js/vendor/ts-fsrs.mjs?v=mx938bmj', 'js/vendor/gsap.min.js?v=mx938bmj',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
+// Drop caches from older versions. Also run on every app open, because the previous worker can still be
+// finishing a cache write for the page that triggered the update and re-create its cache after activation.
+const cleanup = () => caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== AUDIO).map((k) => caches.delete(k))));
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== AUDIO).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(cleanup().then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
@@ -32,8 +35,12 @@ self.addEventListener('fetch', (e) => {
   // everything else: network first (so updates arrive), cache when offline
   // revalidate with the server so an update is picked up on the next open (GitHub Pages caches for 10 minutes)
   const req = e.request.mode === 'navigate' ? e.request : new Request(e.request.url, { cache: 'no-cache' });
+  if (e.request.mode === 'navigate') e.waitUntil(cleanup());
   e.respondWith(fetch(req).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(SHELL).then((c) => c.put(e.request, copy)); }
     return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((m) => m || caches.match('index.html'))));
+  }).catch(async () => {                                     // offline: only this version's files, never an older copy
+    const c = await caches.open(SHELL);
+    return (await c.match(e.request)) || (e.request.mode === 'navigate' && (await c.match('index.html'))) || Response.error();
+  }));
 });

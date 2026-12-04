@@ -6,6 +6,7 @@ let map = {};
 // An empty clip: playing it inside the first tap lets iOS play later clips without a tap of their own
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 let unlocked = false;
+let seq = 0;                          // bumps on every new sequence so an older one stops
 
 export const voice = {
   /** Call synchronously inside a tap. */
@@ -27,14 +28,25 @@ export const voice = {
     el.src = base + f;
     return el.play().then(() => true, () => false);
   },
-  async playWord(id) {
-    const ok = await voice.play(id, 'w');
-    if (ok && map[id] && map[id].w2) {
-      await new Promise((r) => { el.onended = r; setTimeout(r, 2500); });
+  /** Play several recordings of one card in a row ('w', 'w2', 's'); a later call or stop() cancels the rest. */
+  async playSeq(id, keys) {
+    const my = ++seq;
+    let played = false;
+    for (const k of keys) {
+      if (my !== seq) return played;
+      if (!(map[id] && map[id][k])) continue;
+      if (played) await new Promise((r) => setTimeout(r, k === 's' ? 350 : 150));
+      if (my !== seq) return played;
+      const ok = await voice.play(id, k);
+      if (!ok) return played;
+      played = true;
+      await new Promise((r) => { const t = setTimeout(r, 9000); el.onended = () => { clearTimeout(t); r(); }; });
       el.onended = null;
-      return voice.play(id, 'w2');
     }
-    return ok;
+    return played;
   },
-  stop() { if (el) try { el.pause(); } catch { /* ignore */ } },
+  playWord(id) { return voice.playSeq(id, ['w', 'w2']); },
+  playSentence(id) { return voice.playSeq(id, ['s']); },
+  playAll(id) { return voice.playSeq(id, ['w', 'w2', 's']); },
+  stop() { seq++; if (el) try { el.pause(); } catch { /* ignore */ } },
 };

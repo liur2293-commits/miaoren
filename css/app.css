@@ -159,3 +159,13 @@ input[type="date"] { border: 1.5px solid var(--ink); border-radius: 10px; paddin
 .intro-word.mark { color: var(--mark); }
 .intro-brand { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 2.6rem; color: var(--ink); visibility: hidden; }
 .intro-brand .timing { height: 44px; }
+
+/* tap anywhere to hear the word, tap the sentence to hear the sentence */
+.tap-say { cursor: pointer; touch-action: manipulation; }
+.say-hint { margin: 0; font-size: .82rem; }
+[data-say="w"] { display: inline-block; }
+.fb > [data-say="s"] { border-radius: 6px; }
+.saying { animation: saying 560ms var(--ease); }
+.word.saying, [data-say="w"].saying { animation-name: saying-word; }
+@keyframes saying { 30% { background-color: var(--mark-soft); } }
+@keyframes saying-word { 35% { transform: scale(1.06); color: var(--mark); } }
