@@ -1,7 +1,7 @@
 // Offline support: the app shell is cached on install; the word bundle is refreshed from the network when possible;
 // recordings are cached the first time they play.
-const SHELL = 'miaoren-shell-v1';
-const AUDIO = 'miaoren-audio-v1';
+const SHELL = 'miaoren-shell-v3';
+const AUDIO = 'miaoren-audio-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/crypto.js', 'js/queue.js', 'js/session.js', 'js/day.js', 'js/fsrs-wrap.js',
@@ -30,7 +30,9 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // everything else: network first (so updates arrive), cache when offline
-  e.respondWith(fetch(e.request).then((r) => {
+  // revalidate with the server so an update is picked up on the next open (GitHub Pages caches for 10 minutes)
+  const req = e.request.mode === 'navigate' ? e.request : new Request(e.request.url, { cache: 'no-cache' });
+  e.respondWith(fetch(req).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(SHELL).then((c) => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((m) => m || caches.match('index.html'))));

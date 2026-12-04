@@ -41,10 +41,12 @@ def name(s, cid, kind):
 
 
 def trim(a, sr):
-    nz = np.where(np.abs(a) > (np.abs(a).max() if len(a) else 0) * 0.02)[0]
+    """Cut long silence but keep soft onsets (h, f, th) and add a short lead-in: iOS may clip the first few ms."""
+    peak = np.abs(a).max() if len(a) else 0
+    nz = np.where(np.abs(a) > peak * 0.004)[0]
     if len(nz):
-        a = a[max(0, nz[0] - int(0.03 * sr)): nz[-1] + int(0.08 * sr)]
-    return a
+        a = a[max(0, nz[0] - int(0.1 * sr)): nz[-1] + int(0.15 * sr)]
+    return np.concatenate([np.zeros(int(0.08 * sr), dtype=a.dtype), a])
 
 
 def to_mp3(a, sr, path):

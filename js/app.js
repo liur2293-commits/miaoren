@@ -332,8 +332,21 @@ function runSession(q) {
       const look = card.conf.includes(chosen.id);
       fb.append(h('div', 'vs', `<div><b class="en">${esc(card.w)}</b><br><span class="small">${esc(meaningLabel(card))}</span></div><div><span class="pill ${look ? 'mark' : ''}">${look ? '易混字' : '你選的'}</span><br><b class="en">${esc(other.w)}</b><br><span class="small">${esc(meaningLabel(other))}</span></div>`));
     }
-    const sp = h('button', 'speaker', '🔊 再聽一次'); sp.addEventListener('click', () => { voice.playWord(item.id); });
-    if (voice.has(item.id)) fb.append(sp);
+    let hold = false;                       // touching the panel's buttons stops the automatic next card
+    const tools = h('div', 'row');
+    const sp = h('button', 'speaker', '🔊 再聽一次'); sp.addEventListener('click', () => { hold = true; voice.playWord(item.id); });
+    if (voice.has(item.id)) tools.append(sp);
+    const flagged = () => (S.meta.flags || []).includes(item.id);
+    const fl = h('button', 'speaker', flagged() ? '已標記' : '這張卡怪怪的');
+    fl.addEventListener('click', () => {
+      hold = true;
+      S.meta.flags = S.meta.flags || [];
+      if (flagged()) S.meta.flags = S.meta.flags.filter((x) => x !== item.id); else S.meta.flags.push(item.id);
+      fl.textContent = flagged() ? '已標記' : '這張卡怪怪的'; saveMeta();
+      if (flagged()) toast('已標記，可到「統計」頁複製清單給我');
+    });
+    tools.append(fl);
+    fb.append(tools);
     stage.append(fb);
     motion.feedback(fb);
     const dock = h('div', 'dock');
@@ -341,7 +354,7 @@ function runSession(q) {
     const go = () => { if (moved) return; moved = true; next(); };
     dock.append(tapLabel('btn primary', res.correct ? '下一題' : '知道了，等一下再考我', go, { haptic: controlHaptic(S.settings.haptics) }));
     stage.append(dock);
-    if (res.correct && S.settings.autoNext) setTimeout(go, 1100);
+    if (res.correct && S.settings.autoNext) setTimeout(() => { if (!hold) go(); }, 1100);
   }
 
   async function persist(id, log) {
@@ -510,6 +523,23 @@ function statsView() {
   const list = (title, arr, val) => { const s = h('section', 'card'); s.append(h('h3', null, title)); const l = h('div', 'list'); if (!arr.length) l.append(h('p', 'small muted', '還沒有資料')); arr.forEach((x) => l.append(h('div', 'list-row', `<span><b class="en">${esc(x.c.w)}</b> <span class="small muted">${esc(meaningLabel(x.c))}</span></span><span class="num small">${val(x)}</span>`))); s.append(l); return s; };
   wrap.append(list('反應最慢的 20 個字', slow, (x) => `${(x.r / 1000).toFixed(1)} 秒`));
   wrap.append(list('最常答錯的 20 個字', miss, (x) => `${x.n} 次`));
+
+  const flags = (S.meta.flags || []).map((id) => S.cards[id]).filter(Boolean);
+  const cf = h('section', 'card'); cf.append(h('h3', null, '你標記「怪怪的」卡片'));
+  if (!flags.length) cf.append(h('p', 'small muted', '還沒有。作答後覺得發音、例句或中文怪怪的，按「這張卡怪怪的」。'));
+  else {
+    const l = h('div', 'list');
+    flags.forEach((c) => l.append(h('div', 'list-row', `<span><b class="en">${esc(c.w)}</b> <span class="small muted">${esc(meaningLabel(c))}</span></span><span class="small muted">第 ${c.unit} 課</span>`)));
+    cf.append(l);
+    const cp = h('button', 'btn ghost small', '複製清單');
+    cp.addEventListener('click', () => {
+      const text = '秒認回報：' + flags.map((c) => c.w).join(', ');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('已複製，貼給 Claude 就好'), () => toast(text, 5000));
+      else toast(text, 5000);
+    });
+    cf.append(cp);
+  }
+  wrap.append(cf);
 
   const c5 = h('section', 'card'); c5.append(h('h3', null, '各課進度'));
   const units = h('div', 'units');
