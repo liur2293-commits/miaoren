@@ -1,4 +1,5 @@
 // Pick the four answer choices. Never offer a word whose Chinese meaning overlaps the answer's (no question with two right answers).
+import { variants } from './sent.js?v=mxab34le';
 export const MATURE_DAYS = 21;
 
 export function meaningLabel(card) {
@@ -33,10 +34,11 @@ const gap = (a, b) => (a === b ? 0 : a && b ? 1 : 3);      // known vs never met
 /**
  * @param {object} card                    the answer card
  * @param {'recog'|'context'|'cloze'} kind  recog/context show meanings; cloze shows English words
- * @param {{cards: object[], states: object, rng: () => number, sentences?: object, level?: (id: number) => number}} ctx
+ * @param {{cards: object[], states: object, rng: () => number, sentences?: object, level?: (id: number) => number, variant?: number}} ctx
+ *        variant: which of the card's sentences a cloze question shows (its own authored wrong words go with it)
  * @returns {{id: number, label: string}[]} four options in random order, the answer among them once
  */
-export function pickOptions(card, kind, { cards, states, rng, sentences, level }) {
+export function pickOptions(card, kind, { cards, states, rng, sentences, level, variant = 0 }) {
   const lv = level || defaultLevel(states);
   const byWord = new Map(cards.map((c) => [c.w, c]));
   const chosen = [];
@@ -49,8 +51,9 @@ export function pickOptions(card, kind, { cards, states, rng, sentences, level }
   const st = states[card.id] && states[card.id].s;
   const mature = st && st.stability >= MATURE_DAYS;
 
-  if (kind === 'cloze' && sentences && sentences[card.id] && Array.isArray(sentences[card.id].cd)) {
-    for (const w of sentences[card.id].cd) add(byWord.get(w));
+  const sen = kind === 'cloze' ? variants(sentences, card.id)[variant] || variants(sentences, card.id)[0] : null;
+  if (sen && Array.isArray(sen.cd)) {
+    for (const w of sen.cd) add(byWord.get(w));
   }
   if (mature && card.conf.length) {
     const look = shuffle(card.conf.map((i) => cards[i]).filter((c) => c && c.id !== card.id && !overlaps(card, c)), rng)[0];

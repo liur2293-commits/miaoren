@@ -8,6 +8,7 @@ import { pickOptions, meaningLabel } from '../js/options.js';
 import { encryptBundle, decryptBundle } from '../js/crypto.js';
 import { createStore } from '../js/store.js';
 import { createSession } from '../js/session.js';
+import { variants, nextVariant, sentKey } from '../js/sent.js';
 
 const POS = ['n.', 'v.', 'adj.', 'adv.'];
 function makeCards(n) {
@@ -114,7 +115,7 @@ test('options: same part of speech preferred; cloze uses authored distractors; m
   const rng = seeded(3);
   const opts = pickOptions(cards[8], 'recog', { cards, states: {}, rng });
   assert.ok(opts.every((o) => cards[o.id].senses[0].pos === 'n.'));
-  const sentences = { 8: { cd: ['word12', 'word16', 'word20'] } };
+  const sentences = { 8: { s: 'x', cd: ['word12', 'word16', 'word20'] } };
   const cl = pickOptions(cards[8], 'cloze', { cards, states: {}, rng, sentences });
   assert.deepEqual(cl.map((o) => o.id).sort((a, b) => a - b), [8, 12, 16, 20]);
   assert.ok(cl.every((o) => o.label === cards[o.id].w));
@@ -301,4 +302,78 @@ test('session: the first quiz on a new word offers other words met today', () =>
   }
   assert.equal(quizzes, 25);
   assert.ok(fromToday / total > 0.9, 'distractors from today: ' + fromToday + '/' + total);
+});
+
+test('sentences: each card shows its sentences in turn; old single-sentence bundles still work', () => {
+  const sentences = { 3: [{ s: 'a' }, { s: 'b' }, { s: 'c' }], 4: { s: 'only' }, 5: [{ s: 'x' }, null] };
+  assert.equal(variants(sentences, 3).length, 3);
+  assert.deepEqual(variants(sentences, 4).map((v) => v.s), ['only']);
+  assert.deepEqual(variants(sentences, 5).map((v) => v.s), ['x']);
+  assert.equal(variants(sentences, 9).length, 0);
+  const seq = [0, 1, 2, 3, 4].map((seen) => nextVariant(sentences, 3, { 3: { m: { seen } } }));
+  assert.deepEqual(seq, [0, 1, 2, 0, 1]);
+  assert.equal(nextVariant(sentences, 4, { 4: { m: { seen: 7 } } }), 0);
+  assert.deepEqual([0, 1, 2].map(sentKey), ['s', 's2', 's3']);
+});
+
+test('options: a fill-in question uses the wrong words written for the sentence it shows', () => {
+  const cards = makeCards(200);
+  const sentences = { 8: [{ s: 'one', cd: ['word12', 'word16', 'word20'] }, { s: 'two', cd: ['word24', 'word28', 'word32'] }] };
+  const ids = (variant) => pickOptions(cards[8], 'cloze', { cards, states: {}, rng: seeded(5), sentences, variant }).map((o) => o.id).sort((a, b) => a - b);
+  assert.deepEqual(ids(0), [8, 12, 16, 20]);
+  assert.deepEqual(ids(1), [8, 24, 28, 32]);
+  assert.deepEqual(ids(5), [8, 12, 16, 20]);                 // no such sentence: the first one
+});
+
+test('session: a card shows its next sentence each time it is asked', () => {
+  const cards = makeCards(100);
+  const sentences = {};
+  for (const c of cards) sentences[c.id] = [{ s: 's0', t: 'x', cd: [] }, { s: 's1', t: 'x', cd: [] }, { s: 's2', t: 'x', cd: [] }];
+  const states = {};
+  for (let i = 0; i < 6; i++) states[i] = { s: { ...review(null, 3, new Date(2026, 10, 1)), due: new Date(2026, 11, 1).toISOString() }, m: { first: '2026-11-01', seen: i } };
+  const s = createSession({ cards, states, queue: { due: [0, 1, 2, 3, 4, 5], fresh: [], sweep: [] }, settings: base, now: NOW, rng: seeded(2), sentences });
+  const got = {};
+  let it;
+  while ((it = s.next())) { if (it.role === 'review') got[it.id] = it.sv; s.answer(it, { correct: true, rtMs: 1500, at: NOW }); }
+  assert.deepEqual(got, { 0: 0, 1: 1, 2: 2, 3: 0, 4: 1, 5: 2 });
+});
+
+test('queue: new words come by word family; a family with a learned word goes first', () => {
+  const cards = makeCards(60);
+  cards.forEach((c, i) => { c.g = 59 - i; c.gi = 0; c.fam = []; c.apart = []; c.cat = []; });
+  // family 100: cards 40 (base), 41, 42; card 40 already learned
+  for (const [id, gi] of [[40, 0], [41, 1], [42, 2]]) { cards[id].g = 100; cards[id].gi = gi; cards[id].fam = [40, 41, 42].filter((x) => x !== id); }
+  const states = { 40: { s: review(null, 3, new Date(2026, 10, 1)), m: { first: '2026-11-01' } } };
+  const q = buildQueue({ cards, states, now: NOW, settings: { ...base, newPerDay: 5 } });
+  assert.deepEqual(q.fresh.slice(0, 2), [41, 42]);            // the started family first, base order
+  assert.deepEqual(q.fresh.slice(2), [59, 58, 57]);           // then by family order (g), not by lesson or id
+});
+
+test('queue: look-alikes, near-synonyms and antonyms wait 3 days; one word of a kind per day outside a family', () => {
+  const cards = makeCards(40);
+  cards.forEach((c, i) => { c.g = i; c.gi = 0; c.fam = []; c.apart = []; c.cat = []; });
+  cards[0].apart = [1]; cards[1].apart = [0, 5]; cards[5].apart = [1];
+  cards[2].cat = ['jobs']; cards[3].cat = ['jobs']; cards[4].cat = ['jobs'];
+  cards[3].g = 2; cards[3].gi = 1; cards[2].fam = [3]; cards[3].fam = [2];   // 2 and 3: one family, may share the day
+  const q = buildQueue({ cards, states: {}, now: NOW, settings: base });
+  assert.ok(q.fresh.includes(0) && !q.fresh.includes(1) && q.fresh.includes(5));
+  assert.ok(q.fresh.includes(2) && q.fresh.includes(3) && !q.fresh.includes(4));
+  // card 0 learned two days ago: card 1 still waits; four days ago: card 1 may come
+  const learnedOn = (d) => ({ 0: { s: review(null, 3, NOW), m: { first: d } } });
+  assert.ok(!buildQueue({ cards, states: learnedOn('2026-12-08'), now: NOW, settings: base }).fresh.includes(1));
+  assert.ok(buildQueue({ cards, states: learnedOn('2026-12-06'), now: NOW, settings: base }).fresh.includes(1));
+});
+
+test('session: new words of one family come base word first', () => {
+  const cards = makeCards(40);
+  cards.forEach((c, i) => { c.g = i; c.gi = 0; });
+  for (const [id, gi] of [[7, 2], [8, 0], [9, 1]]) { cards[id].g = 50; cards[id].gi = gi; }
+  for (let seed = 1; seed <= 5; seed++) {
+    const s = createSession({ cards, states: {}, queue: { due: [], fresh: [7, 8, 9, 1, 2, 3], sweep: [] }, settings: base, now: NOW, rng: seeded(seed) });
+    const learn = [];
+    let it;
+    while ((it = s.next())) { if (it.kind === 'learn') { learn.push(it.id); s.done(it); } else s.answer(it, { correct: true, rtMs: 1500, at: NOW }); }
+    const fam = learn.filter((x) => [7, 8, 9].includes(x));
+    assert.deepEqual(fam, [8, 9, 7]);
+  }
 });

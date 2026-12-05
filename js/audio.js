@@ -19,7 +19,7 @@ export const voice = {
   },
   setMap(m, root = './') { map = m || {}; base = root; },
   has(id, which = 'w') { return !!(map[id] && map[id][which]); },
-  /** which: 'w' word, 'w2' second pronunciation (stress shifts with part of speech), 's' sentence */
+  /** which: 'w' word, 'w2' second pronunciation (stress shifts with part of speech), 's' / 's2' / 's3' the card's sentences */
   play(id, which = 'w') {
     const f = map[id] && map[id][which];
     if (!f) return Promise.resolve(false);
@@ -28,14 +28,14 @@ export const voice = {
     el.src = base + f;
     return el.play().then(() => true, () => false);
   },
-  /** Play several recordings of one card in a row ('w', 'w2', 's'); a later call or stop() cancels the rest. */
+  /** Play several recordings of one card in a row ('w', 'w2', 's'...); a later call or stop() cancels the rest. */
   async playSeq(id, keys) {
     const my = ++seq;
     let played = false;
     for (const k of keys) {
       if (my !== seq) return played;
       if (!(map[id] && map[id][k])) continue;
-      if (played) await new Promise((r) => setTimeout(r, k === 's' ? 350 : 150));
+      if (played) await new Promise((r) => setTimeout(r, k[0] === 's' ? 350 : 150));
       if (my !== seq) return played;
       const ok = await voice.play(id, k);
       if (!ok) return played;
@@ -46,7 +46,8 @@ export const voice = {
     return played;
   },
   playWord(id) { return voice.playSeq(id, ['w', 'w2']); },
-  playSentence(id) { return voice.playSeq(id, ['s']); },
-  playAll(id) { return voice.playSeq(id, ['w', 'w2', 's']); },
+  /** key: which of the card's sentences ('s', 's2', 's3'; see sent.js sentKey) */
+  playSentence(id, key = 's') { return voice.playSeq(id, [key]); },
+  playAll(id, key = 's') { return voice.playSeq(id, ['w', 'w2', key]); },
   stop() { seq++; if (el) try { el.pause(); } catch { /* ignore */ } },
 };

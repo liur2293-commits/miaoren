@@ -1,8 +1,9 @@
 // One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
-import { review } from './fsrs-wrap.js?v=mxa9jlmv';
-import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxa9jlmv';
-import { pickOptions } from './options.js?v=mxa9jlmv';
-import { dayKey } from './day.js?v=mxa9jlmv';
+import { review } from './fsrs-wrap.js?v=mxab34le';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxab34le';
+import { pickOptions } from './options.js?v=mxab34le';
+import { dayKey } from './day.js?v=mxab34le';
+import { variants, nextVariant } from './sent.js?v=mxab34le';
 
 const REVIEWS_PER_NEW = 4;
 
@@ -30,7 +31,16 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
   }
   const dueOrder = [...dueDays.keys()].sort().flatMap((d) => shuffle(dueDays.get(d)));
   const reviews = [...dueOrder, ...shuffle([...queue.sweep])].map((id) => mk(id, null, 'review'));
-  const fresh = shuffle([...queue.fresh]).map((id) => mk(id, 'learn', 'learn'));
+  // new words: word families in a random order, the base word first inside a family (create before creativity)
+  const byFam = new Map();
+  for (const id of queue.fresh) {
+    const g = cards[id] && cards[id].g != null ? cards[id].g : -1 - id;
+    if (!byFam.has(g)) byFam.set(g, []);
+    byFam.get(g).push(id);
+  }
+  const fresh = shuffle([...byFam.values()])
+    .flatMap((ids) => ids.sort((a, b) => (cards[a].gi || 0) - (cards[b].gi || 0)))
+    .map((id) => mk(id, 'learn', 'learn'));
   // words already met today (learn cards read, questions answered): their meanings are as fresh as the answer's
   const metToday = new Set();
   const level = (id) => (metToday.has(id) || (states[id] && states[id].m && states[id].m.last === today) ? 2 : states[id] && states[id].s ? 1 : 0);
@@ -51,7 +61,7 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
 
   function kindFor(id) {
     const st = states[id] && states[id].s;
-    const has = !!(sentences[id] && sentences[id].s);
+    const has = variants(sentences, id).length > 0;
     if (!st || !has || st.stability < 7) return 'recog';
     if (st.stability < 21) return rng() < 0.5 ? 'recog' : 'context';
     const r = rng();
@@ -59,15 +69,16 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
   }
 
   function testKind(id) {
-    if (!(sentences[id] && sentences[id].s)) return 'recog';
+    if (!variants(sentences, id).length) return 'recog';
     const r = rng();
     return r < 0.5 ? 'recog' : r < 0.75 ? 'context' : 'cloze';
   }
 
   function prepare(item) {
     if (item.kind === null) item.kind = item.role === 'test' ? testKind(item.id) : kindFor(item.id);
+    if (item.sv === undefined) item.sv = nextVariant(sentences, item.id, states);   // the sentence this card shows now
     if (item.kind !== 'learn' && !item.options) {
-      item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences, level });
+      item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences, level, variant: item.sv });
     }
     return item;
   }

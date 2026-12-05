@@ -113,6 +113,13 @@ mark { background: var(--mark-soft); color: var(--mark); border-radius: 4px; pad
 .senses { display: flex; flex-direction: column; gap: 8px; }
 .sense { display: flex; gap: 10px; align-items: baseline; font-size: 1.15rem; }
 .sense .pos { font: 700 0.82rem var(--f-en); color: var(--mark); min-width: 3em; }
+/* word family on the learn card: base word first, the differing affix in bold */
+.family { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: var(--r); }
+.fam-row { display: flex; gap: 10px; align-items: baseline; font-size: 0.98rem; min-height: 28px; }
+.fam-row .en { font-family: var(--f-en); font-size: 1.05rem; min-width: 7.2em; }
+.fam-row .en b { color: var(--mark); font-weight: 700; }
+.fam-row .pos { font: 700 0.75rem var(--f-en); color: var(--muted); min-width: 2.6em; }
+.fam-row.me .en { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
 .fb { border-left: 4px solid var(--ok); padding: 4px 0 4px 14px; display: flex; flex-direction: column; gap: 6px; }
 .fb.bad { border-color: var(--mark); }
 .fb-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }

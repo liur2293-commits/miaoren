@@ -1,9 +1,10 @@
 // Decide what today's practice contains: due reviews, new words, and (in the last 14 days) a sweep of every word.
-import { dayKey, daysBetween, addDays } from './day.js?v=mxa9jlmv';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxab34le';
 
 export const SWEEP_DAYS = 14;
 export const BACKLOG_SOFT = 150;   // more due than this: at most 10 new words
 export const BACKLOG_HARD = 300;   // more due than this: no new words
+export const APART_DAYS = 3;       // a look-alike, near-synonym or antonym of a word newer than this waits
 
 /**
  * @param {{cards: object[], states: Object<string, {s: object, m?: object}>, now: Date,
@@ -27,14 +28,33 @@ export function buildQueue({ cards, states, now, settings }) {
   if (due.length > BACKLOG_HARD) quota = 0;
   else if (due.length > BACKLOG_SOFT) quota = Math.min(quota, 10);
 
+  // New words come by word family, never by lesson (card.g = family, card.gi = place in it, base word first).
+  // A family with a word already learned goes first: its base is known, only the affix is new.
+  // Words that interfere when learned together wait: a look-alike, near-synonym or antonym (card.apart) learned
+  // in the last APART_DAYS days or picked today, or a second word of the same kind (card.cat: feelings, jobs ...)
+  // outside its family on the same day. Older bundles without families keep the old rule (look-alikes not the same day).
+  const fam = (c) => (c.g != null ? c.g : c.id);
+  const apartOf = (c) => c.apart || c.conf.filter((o) => !c.fam.includes(o));
+  const recent = new Set(), knownFam = new Set(), kinds = new Map();
+  for (const c of cards) {
+    const st = states[c.id];
+    if (!st || !st.s) continue;
+    if (c.g != null) knownFam.add(c.g);
+    const first = st.m && st.m.first;
+    if (first && daysBetween(first, today) < APART_DAYS) recent.add(c.id);
+    if (first === today) for (const k of c.cat || []) kinds.set(k, fam(c));
+  }
+  const pending = cards
+    .filter((c) => !(states[c.id] && states[c.id].s))
+    .sort((a, b) => (knownFam.has(fam(b)) - knownFam.has(fam(a))) || fam(a) - fam(b) || (a.gi || 0) - (b.gi || 0) || a.id - b.id);
   const fresh = [];
   const taken = new Set();
-  for (const c of cards) {
+  for (const c of pending) {
     if (fresh.length >= quota) break;
-    if (states[c.id] && states[c.id].s) continue;
-    const clash = c.conf.some((o) => taken.has(o) && !c.fam.includes(o));
-    if (clash) continue;
+    if (apartOf(c).some((o) => taken.has(o) || recent.has(o))) continue;
+    if ((c.cat || []).some((k) => kinds.has(k) && kinds.get(k) !== fam(c))) continue;
     fresh.push(c.id); taken.add(c.id);
+    for (const k of c.cat || []) if (!kinds.has(k)) kinds.set(k, fam(c));
   }
 
   const sweep = [];
