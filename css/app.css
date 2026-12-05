@@ -169,3 +169,4 @@ input[type="date"] { border: 1.5px solid var(--ink); border-radius: 10px; paddin
 .word.saying, [data-say="w"].saying { animation-name: saying-word; }
 @keyframes saying { 30% { background-color: var(--mark-soft); } }
 @keyframes saying-word { 35% { transform: scale(1.06); color: var(--mark); } }
+.idk { align-self: center; padding: 6px 26px; color: var(--muted); }

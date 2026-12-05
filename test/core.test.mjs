@@ -198,3 +198,107 @@ test('session: mixed test asks each card once, wrong answers are not repeated, n
   assert.deepEqual(s.stats.wrongIds, [20]);
   assert.equal(s.stats.known, 1);
 });
+
+/* ---------- no cue other than the word itself ---------- */
+
+test('options: the answer lands on A, B, C and D equally often, and independently each time', () => {
+  const cards = makeCards(400);
+  const rng = seeded(11);
+  const at = [0, 0, 0, 0];
+  let same = 0, prev = -1;
+  const N = 8000;
+  for (let k = 0; k < N; k++) {
+    const opts = pickOptions(cards[17], 'recog', { cards, states: {}, rng });
+    const i = opts.findIndex((o) => o.id === 17);
+    at[i]++; if (i === prev) same++; prev = i;
+  }
+  const chi = at.reduce((a, x) => a + (x - N / 4) ** 2 / (N / 4), 0);
+  assert.ok(chi < 16.27, 'position counts ' + at + ' chi2 ' + chi.toFixed(2));   // df 3, p = 0.001
+  assert.ok(Math.abs(same / N - 0.25) < 0.03, 'same position as last time: ' + same / N);
+});
+
+test('options: the wrong choices change from one time to the next', () => {
+  const cards = makeCards(400);
+  const rng = seeded(4);
+  const sets = new Set();
+  for (let k = 0; k < 20; k++) sets.add(pickOptions(cards[30], 'recog', { cards, states: {}, rng }).map((o) => o.id).sort((a, b) => a - b).join());
+  assert.ok(sets.size >= 18, 'distinct sets ' + sets.size);
+});
+
+test('options: no two choices share a meaning, so none can be ruled out as a pair', () => {
+  const cards = makeCards(80);
+  for (let i = 0; i < 80; i += 4) cards[i].senses = [{ pos: 'n.', zh: ['共同'] }];   // every n. word shares 共同 ...
+  cards[0].senses = [{ pos: 'n.', zh: ['答案'] }];                                      // ... except the answer
+  const rng = seeded(8);
+  for (let k = 0; k < 100; k++) {
+    const opts = pickOptions(cards[0], 'recog', { cards, states: {}, rng }).map((o) => cards[o.id]);
+    const shared = opts.filter((c) => c.senses[0].zh.includes('共同')).length;
+    assert.ok(shared <= 1, 'two options mean 共同');
+  }
+});
+
+test('options: wrong choices are as familiar as the answer', () => {
+  const cards = makeCards(400);
+  const states = {};
+  for (let i = 0; i < 400; i += 2) states[i] = { s: review(null, 3, NOW), m: { first: TODAY } };   // even ids learned
+  const rng = seeded(21);
+  for (let k = 0; k < 50; k++) {
+    const known = pickOptions(cards[40], 'recog', { cards, states, rng });
+    assert.ok(known.every((o) => states[o.id]), 'learned answer, unlearned distractor');
+    const fresh = pickOptions(cards[41], 'recog', { cards, states, rng });
+    assert.ok(fresh.every((o) => !states[o.id]), 'unlearned answer, learned distractor');
+  }
+  // a word met minutes ago gets distractors also met today
+  const today = new Set([40, 44, 48, 52, 56]);
+  const level = (id) => (today.has(id) ? 2 : states[id] ? 1 : 0);
+  const recent = pickOptions(cards[40], 'recog', { cards, states, rng, level });
+  assert.ok(recent.every((o) => today.has(o.id)), 'distractors not met today: ' + recent.map((o) => o.id));
+});
+
+test('options: look-alike and same-root words appear only on purpose', () => {
+  const cards = makeCards(40);
+  cards[0].conf = [4]; cards[0].fam = [8];
+  const rng = seeded(6);
+  for (let k = 0; k < 200; k++) {
+    const ids = pickOptions(cards[0], 'recog', { cards, states: {}, rng }).map((o) => o.id);
+    assert.ok(!ids.includes(4) && !ids.includes(8));
+  }
+});
+
+test('session: a new random order every time; overdue days still come first', () => {
+  const cards = makeCards(80);
+  const states = {};
+  const learned = new Date(2026, 11, 9, 20, 0);
+  for (let i = 0; i < 30; i++) states[i] = { s: review(null, 3, learned), m: { first: '2026-12-09', last: '2026-12-09' } };
+  for (let i = 30; i < 34; i++) states[i] = { s: { ...review(null, 3, learned), due: new Date(2026, 11, 8, 4, 0).toISOString() }, m: { first: '2026-12-07', last: '2026-12-07' } };
+  const q = buildQueue({ cards, states, now: NOW, settings: base });
+  const order = (seed) => {
+    const s = createSession({ cards, states: structuredClone(states), queue: q, settings: base, now: NOW, rng: seeded(seed) });
+    const ids = []; let it;
+    while ((it = s.next()) && ids.length < 60) { ids.push(it.kind === 'learn' ? 'L' + it.id : it.id); if (it.kind === 'learn') s.done(it); else s.answer(it, { correct: true, rtMs: 1500, at: NOW }); }
+    return ids;
+  };
+  const a = order(1), b = order(2);
+  assert.notDeepEqual(a, b);
+  const reviewsA = a.filter((x) => typeof x === 'number');
+  assert.deepEqual(reviewsA.slice(0, 4).sort((x, y) => x - y), [30, 31, 32, 33]);   // the older due day first
+  assert.notDeepEqual(reviewsA.slice(4, 34), Array.from({ length: 30 }, (_, i) => i));
+  const newA = a.filter((x) => typeof x === 'string');
+  assert.notDeepEqual(newA, [...newA].sort((x, y) => Number(x.slice(1)) - Number(y.slice(1))));
+});
+
+test('session: the first quiz on a new word offers other words met today', () => {
+  const cards = makeCards(400);
+  const states = {};
+  const s = createSession({ cards, states, queue: { due: [], fresh: Array.from({ length: 25 }, (_, i) => i), sweep: [] }, settings: base, now: NOW, rng: seeded(3) });
+  const met = new Set();
+  let it, quizzes = 0, fromToday = 0, total = 0;
+  while ((it = s.next())) {
+    if (it.kind === 'learn') { met.add(it.id); s.done(it); continue; }
+    quizzes++;
+    for (const o of it.options) if (o.id !== it.id) { total++; if (met.has(o.id)) fromToday++; }
+    s.answer(it, { correct: true, rtMs: 1500, at: NOW });
+  }
+  assert.equal(quizzes, 25);
+  assert.ok(fromToday / total > 0.9, 'distractors from today: ' + fromToday + '/' + total);
+});

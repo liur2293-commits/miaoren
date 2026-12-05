@@ -32,6 +32,11 @@ export const motion = {
     g().to(stage, { keyframes: { x: [0, -9, 8, -5, 3, 0] }, duration: 0.42, ease: 'none', clearProps: 'transform' });
     if (rightRow) g().fromTo(rightRow, { scale: 0.97 }, { scale: 1, duration: 0.5, delay: 0.25, ease: 'back.out(2.2)', clearProps: 'transform' });
   },
+  /** "想不起來": no shake, the right row is pointed out. */
+  show(rightRow) {
+    if (calm() || !rightRow) return;
+    g().fromTo(rightRow, { scale: 0.97 }, { scale: 1, duration: 0.5, delay: 0.15, ease: 'back.out(2.2)', clearProps: 'transform' });
+  },
   combo(el) {
     if (calm() || !el.textContent) return;
     g().fromTo(el, { scale: 1.5 }, { scale: 1, duration: 0.45, ease: 'back.out(3)', overwrite: 'auto' });

@@ -1,15 +1,15 @@
-import { createStore } from './store.js?v=mx938bmj';
-import { decryptBundle } from './crypto.js?v=mx938bmj';
-import { buildQueue, estimateMinutes } from './queue.js?v=mx938bmj';
-import { createSession } from './session.js?v=mx938bmj';
-import { dayKey, daysBetween, addDays } from './day.js?v=mx938bmj';
-import { sfx } from './sfx.js?v=mx938bmj';
-import { voice } from './audio.js?v=mx938bmj';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mx938bmj';
-import { meaningLabel, pickOptions } from './options.js?v=mx938bmj';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mx938bmj';
-import { motion } from './motion.js?v=mx938bmj';
-import { playIntro } from './intro.js?v=mx938bmj';
+import { createStore } from './store.js?v=mxa9jlmv';
+import { decryptBundle } from './crypto.js?v=mxa9jlmv';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxa9jlmv';
+import { createSession } from './session.js?v=mxa9jlmv';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxa9jlmv';
+import { sfx } from './sfx.js?v=mxa9jlmv';
+import { voice } from './audio.js?v=mxa9jlmv';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxa9jlmv';
+import { meaningLabel, pickOptions } from './options.js?v=mxa9jlmv';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxa9jlmv';
+import { motion } from './motion.js?v=mxa9jlmv';
+import { playIntro } from './intro.js?v=mxa9jlmv';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -292,7 +292,7 @@ function runSession(q, mode = 'daily') {
     stage.replaceChildren();
     const think = S.settings.mode === 'think' && item.kind === 'recog';
     let prompt;
-    if (item.kind === 'recog') prompt = h('div', 'prompt', `<span class="kind">${item.role === 'firstquiz' ? '剛學的字' : item.role === 'relearn' ? '再考一次' : '這個字是什麼意思？'}</span><div class="word">${esc(card.w)}</div>`);
+    if (item.kind === 'recog') prompt = h('div', 'prompt', `<span class="kind">這個字是什麼意思？</span><div class="word">${esc(card.w)}</div>`);
     else if (item.kind === 'context') prompt = h('div', 'prompt', `<span class="kind">句子裡標出來的字是什麼意思？</span><div class="sentence">${markSentence(sen.s, sen.t)}</div>`);
     else prompt = h('div', 'prompt', `<span class="kind">選出最適合填入空格的字</span><div class="sentence">${markSentence(sen.s, sen.t, 'blank')}</div>`);
     const timer = h('div', 'timer', '<i></i>');
@@ -308,7 +308,9 @@ function runSession(q, mode = 'daily') {
     if (!reduceMotion()) raf = requestAnimationFrame(tick);
 
     const area = h('div', 'opts');
-    stage.append(area);
+    // not sure: say so instead of guessing, so a lucky guess never counts as knowing the word
+    const idk = tapLabel('btn ghost small idk', '想不起來', () => choose(null, null), { haptic: controlHaptic(S.settings.haptics) });
+    stage.append(area, idk);
     const showOptions = () => {
       area.replaceChildren();
       item.options.forEach((o, i) => {
@@ -328,18 +330,23 @@ function runSession(q, mode = 'daily') {
     function choose(o, el) {
       if (over) return;
       over = true; cancelAnimationFrame(raf);
+      idk.remove();
       const rtMs = recallMs ?? performance.now() - t0;
-      const correct = o.id === item.id;
-      const res = session.answer(item, { correct, rtMs, at: new Date() });
+      const unsure = !o;
+      const correct = !unsure && o.id === item.id;
+      const res = session.answer(item, { correct, rtMs, at: new Date(), unsure });
       if (!res) return;
+      res.unsure = unsure;
       answeredCount++; setProgress(); noteActivity();
       persist(item.id, res.log);
+      if (!area.querySelector('.opt')) showOptions();       // gave up before the choices were shown
       area.querySelectorAll('.opt').forEach((n) => {
         const id = Number(n.dataset.id);
         n.classList.add(id === item.id ? 'right' : n === el ? 'wrong' : 'dim');
       });
       const rightRow = area.querySelector(`.opt[data-id="${item.id}"]`);
       if (correct) { if (res.combo >= 3) sfx.combo(res.combo); else sfx.correct(); motion.correct(stage, el); }
+      else if (unsure) { sfx.tap(); motion.show(rightRow); }
       else { sfx.wrong(); motion.wrong(stage, rightRow); }
       setCombo(res.combo);
       // a quick right answer moves on by itself, so only the word; otherwise the word and then its sentence
@@ -351,12 +358,15 @@ function runSession(q, mode = 'daily') {
   function feedback(item, res, chosen, rtMs) {
     const card = S.cards[item.id], sen = S.sentences[item.id];
     const fb = h('div', `fb${res.correct ? '' : ' bad'}`);
-    fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : '答錯'}</b><span class="num">${(rtMs / 1000).toFixed(1)} 秒</span><span class="small muted">${item.role === 'firstquiz' && res.correct ? '學起來了，明天再考一次' : item.role === 'relearn' && res.correct ? '記回來了' : speedLabel(res.correct, res.rating)}</span>`));
+    const note = res.correct
+      ? (item.role === 'firstquiz' ? '學起來了，明天再考一次' : item.role === 'relearn' ? '記回來了' : speedLabel(true, res.rating))
+      : item.role === 'test' ? '記下來了，考完會列出來' : res.unsure ? '沒關係，看一下答案，等一下再考一次' : speedLabel(false, res.rating);
+    fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : res.unsure ? '想不起來' : '答錯'}</b>${res.unsure ? '' : `<span class="num">${(rtMs / 1000).toFixed(1)} 秒</span>`}<span class="small muted">${note}</span>`));
     if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en" data-say="w">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
     if (sen && (item.kind !== 'context' || !res.correct)) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
     if (sen) fb.append(h('div', 'small muted', esc(sen.zh)));
     fb.querySelectorAll(':scope > .en, :scope > .small.muted').forEach((n) => { n.dataset.say = 's'; });
-    if (!res.correct) {
+    if (!res.correct && chosen) {
       const other = S.cards[chosen.id];
       const look = card.conf.includes(chosen.id);
       fb.append(h('div', 'vs', `<div><b class="en">${esc(card.w)}</b><br><span class="small">${esc(meaningLabel(card))}</span></div><div><span class="pill ${look ? 'mark' : ''}">${look ? '易混字' : '你選的'}</span><br><b class="en">${esc(other.w)}</b><br><span class="small">${esc(meaningLabel(other))}</span></div>`));

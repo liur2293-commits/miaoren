@@ -21,16 +21,30 @@ function shuffle(arr, rng) {
 }
 
 /**
+ * How well the learner knows a word, for matching the distractors to the answer:
+ * 0 never met, 1 learned on an earlier day, 2 met today. Without this the answer would be
+ * the only meaning the learner has ever seen, and could be picked by familiarity alone.
+ */
+export function defaultLevel(states) {
+  return (id) => (states[id] && states[id].s ? 1 : 0);
+}
+const gap = (a, b) => (a === b ? 0 : a && b ? 1 : 3);      // known vs never met matters most
+
+/**
  * @param {object} card                    the answer card
  * @param {'recog'|'context'|'cloze'} kind  recog/context show meanings; cloze shows English words
- * @param {{cards: object[], states: object, rng: () => number, sentences?: object}} ctx
+ * @param {{cards: object[], states: object, rng: () => number, sentences?: object, level?: (id: number) => number}} ctx
  * @returns {{id: number, label: string}[]} four options in random order, the answer among them once
  */
-export function pickOptions(card, kind, { cards, states, rng, sentences }) {
+export function pickOptions(card, kind, { cards, states, rng, sentences, level }) {
+  const lv = level || defaultLevel(states);
   const byWord = new Map(cards.map((c) => [c.w, c]));
-  const ok = (c) => c && c.id !== card.id && !overlaps(card, c);
   const chosen = [];
-  const add = (c) => { if (ok(c) && !chosen.some((x) => x.id === c.id)) chosen.push(c); };
+  // no option may share a Chinese meaning with the answer; when meanings are shown, not with another option either:
+  // two options that share a meaning would both be ruled out without knowing the word
+  const shown = kind !== 'cloze';
+  const ok = (c) => c && c.id !== card.id && !chosen.some((x) => x.id === c.id) && !overlaps(card, c) && !(shown && chosen.some((x) => overlaps(x, c)));
+  const add = (c) => { if (ok(c)) chosen.push(c); };
 
   const st = states[card.id] && states[card.id].s;
   const mature = st && st.stability >= MATURE_DAYS;
@@ -39,18 +53,21 @@ export function pickOptions(card, kind, { cards, states, rng, sentences }) {
     for (const w of sentences[card.id].cd) add(byWord.get(w));
   }
   if (mature && card.conf.length) {
-    const look = shuffle(card.conf.map((i) => cards[i]).filter(ok), rng)[0];
-    if (look) {
+    const look = shuffle(card.conf.map((i) => cards[i]).filter((c) => c && c.id !== card.id && !overlaps(card, c)), rng)[0];
+    if (look && !chosen.some((x) => x.id === look.id)) {
       if (chosen.length >= 3) chosen.pop();
       add(look);
     }
   }
   if (chosen.length < 3) {
-    const pos = mainPos(card);
-    const pool = cards.filter((c) => ok(c) && !chosen.some((x) => x.id === c.id));
-    const same = shuffle(pool.filter((c) => mainPos(c) === pos), rng);
-    const other = shuffle(pool.filter((c) => mainPos(c) !== pos), rng);
-    for (const c of [...same, ...other]) { if (chosen.length >= 3) break; add(c); }
+    // look-alike and same-root words only appear on purpose (above, once the word is mature), never by chance
+    const near = new Set([...(card.conf || []), ...(card.fam || [])]);
+    const pos = mainPos(card), mine = lv(card.id);
+    const pool = cards
+      .filter((c) => c.id !== card.id && !near.has(c.id))
+      .map((c) => ({ c, k: gap(mine, lv(c.id)) * 2 + (mainPos(c) === pos ? 0 : 1), r: rng() }))
+      .sort((a, b) => a.k - b.k || a.r - b.r);
+    for (const { c } of pool) { if (chosen.length >= 3) break; add(c); }
   }
   const label = (c) => (kind === 'cloze' ? c.w : meaningLabel(c));
   return shuffle([card, ...chosen.slice(0, 3)], rng).map((c) => ({ id: c.id, label: label(c) }));

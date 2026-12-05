@@ -1,8 +1,8 @@
 // One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
-import { review } from './fsrs-wrap.js?v=mx938bmj';
-import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mx938bmj';
-import { pickOptions } from './options.js?v=mx938bmj';
-import { dayKey } from './day.js?v=mx938bmj';
+import { review } from './fsrs-wrap.js?v=mxa9jlmv';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxa9jlmv';
+import { pickOptions } from './options.js?v=mxa9jlmv';
+import { dayKey } from './day.js?v=mxa9jlmv';
 
 const REVIEWS_PER_NEW = 4;
 
@@ -19,8 +19,21 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
   const mk = (id, kind, role) => ({ key: ++seq, id, kind, role, answered: false });
 
   // reviews interleaved with new words: 4 reviews, 1 new word, ...
-  const reviews = [...queue.due, ...queue.sweep].map((id) => mk(id, null, 'review'));
-  const fresh = queue.fresh.map((id) => mk(id, 'learn', 'learn'));
+  // A new random order every time a session starts, so no word is remembered by the word before it.
+  // Reviews keep one rule: cards overdue from an earlier day come before today's.
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const dueDays = new Map();
+  for (const id of queue.due) {
+    const d = states[id] && states[id].s ? dayKey(new Date(states[id].s.due)) : today;
+    if (!dueDays.has(d)) dueDays.set(d, []);
+    dueDays.get(d).push(id);
+  }
+  const dueOrder = [...dueDays.keys()].sort().flatMap((d) => shuffle(dueDays.get(d)));
+  const reviews = [...dueOrder, ...shuffle([...queue.sweep])].map((id) => mk(id, null, 'review'));
+  const fresh = shuffle([...queue.fresh]).map((id) => mk(id, 'learn', 'learn'));
+  // words already met today (learn cards read, questions answered): their meanings are as fresh as the answer's
+  const metToday = new Set();
+  const level = (id) => (metToday.has(id) || (states[id] && states[id].m && states[id].m.last === today) ? 2 : states[id] && states[id].s ? 1 : 0);
   // a mixed test: the given cards in the given order, each asked once, no learn cards
   const list = (queue.test || []).map((id) => mk(id, null, 'test'));
   while (reviews.length || fresh.length) {
@@ -54,7 +67,7 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
   function prepare(item) {
     if (item.kind === null) item.kind = item.role === 'test' ? testKind(item.id) : kindFor(item.id);
     if (item.kind !== 'learn' && !item.options) {
-      item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences });
+      item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences, level });
     }
     return item;
   }
@@ -70,12 +83,14 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
     done(item) {
       if (item.answered) return;
       item.answered = true; pos++;
+      metToday.add(item.id);
       insertLater(mk(item.id, 'recog', 'firstquiz'));
     },
     /** @returns {null | {rating:number, state:object|null, meta:object|null, log:object, correct:boolean}} */
-    answer(item, { correct, rtMs, at = new Date() }) {
+    answer(item, { correct, rtMs, at = new Date(), unsure = false }) {
       if (item.answered) return null;
       item.answered = true; pos++;
+      metToday.add(item.id);
       const prev = states[item.id] || { s: null, m: {} };
       const m = { first: today, seen: 0, miss: 0, rts: [], ...prev.m };
       m.seen++; m.last = dayKey(at);
@@ -120,7 +135,7 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
       else states[item.id] = { ...prev, m };
       return {
         rating, correct, state, meta: m, combo: stats.combo,
-        log: { t: at.toISOString(), id: item.id, kind: item.kind, role: item.role, ok: correct, rt: Math.round(rtMs), rating },
+        log: { t: at.toISOString(), id: item.id, kind: item.kind, role: item.role, ok: correct, rt: Math.round(rtMs), rating, ...(unsure ? { idk: true } : {}) },
       };
     },
   };
