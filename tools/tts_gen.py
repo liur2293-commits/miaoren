@@ -47,7 +47,9 @@ SENT_PH_FIX_X = {(303, 2): ('ʌpsˈɛt', 'ˈʌpsɛt'), (333, 1): ('ɛkskjˈuːs'
                  # the noun 'refund' after 'full' takes the verb stress (Merriam-Webster: noun ˈrē-ˌfənd)
                  (1272, 2): ('ɹᵻfˈʌnd', 'ɹˈiːfʌnd'),
                  # the verb 'rebel' takes the noun stress
-                 (1387, 1): ('ɹˈɛbəl', 'ɹᵻbˈɛl')}
+                 (1387, 1): ('ɹˈɛbəl', 'ɹᵻbˈɛl'),
+                 # the verbs 'abuse' and 'uses' take the noun's s sound
+                 (1498, 1): ('ɐbjˈuːs', 'ɐbjˈuːz'), (1513, 2): ('jˈuːsᵻz', 'jˈuːzᵻz')}
 # place names espeak reads letter by letter or wrongly, fixed in every sentence that has them: name -> (wrong, right).
 # Wiktionary: Kaohsiung /ˌkaʊ ˈʃjʊŋ/, Hualien hwäʹlyěnʹ, Fujian /ˌfuːdʒiˈæn/; Wikipedia: Taichung /ˌtaɪˈtʃʊŋ/,
 # Tainan /ˌtaɪˈnɑːn/, Kyoto /ˈkjoʊtoʊ/; Taipei 101 is read "one oh one". Miaoli has no English entry: from Mandarin Miáolì
