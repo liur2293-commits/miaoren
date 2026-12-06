@@ -1,16 +1,17 @@
-import { createStore } from './store.js?v=mxbe745q';
-import { decryptBundle } from './crypto.js?v=mxbe745q';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxbe745q';
-import { createSession } from './session.js?v=mxbe745q';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxbe745q';
-import { sfx } from './sfx.js?v=mxbe745q';
-import { voice } from './audio.js?v=mxbe745q';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxbe745q';
-import { meaningLabel, pickOptions } from './options.js?v=mxbe745q';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxbe745q';
-import { motion } from './motion.js?v=mxbe745q';
-import { playIntro } from './intro.js?v=mxbe745q';
-import { variants, sentKey } from './sent.js?v=mxbe745q';
+import { createStore } from './store.js?v=mxbmybz5';
+import { decryptBundle } from './crypto.js?v=mxbmybz5';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxbmybz5';
+import { createSession } from './session.js?v=mxbmybz5';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxbmybz5';
+import { sfx } from './sfx.js?v=mxbmybz5';
+import { voice } from './audio.js?v=mxbmybz5';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxbmybz5';
+import { meaningLabel, pickOptions } from './options.js?v=mxbmybz5';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxbmybz5';
+import { motion } from './motion.js?v=mxbmybz5';
+import { playIntro } from './intro.js?v=mxbmybz5';
+import { variants, sentKey } from './sent.js?v=mxbmybz5';
+import { rootIndex, rootHtml, rootMark, patternGroups } from './groups.js?v=mxbmybz5';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -58,6 +59,10 @@ function familyHtml(card) {
   const rows = all.map((c) => `<div class="fam-row${c.id === card.id ? ' me' : ''}" data-fam="${c.id}"><span class="en">${affixHtml(c.w, base)}</span><span class="pos">${esc(c.senses[0].pos)}</span><span>${esc(c.senses[0].zh.join('；'))}</span></div>`).join('');
   return `<div class="family"><div class="small muted">同一家族（粗體是不同的字首字尾）</div>${rows}</div>`;
 }
+const isLearned = (c) => !!(S.states[c.id] && S.states[c.id].s);
+let rootIdx = null;
+const roots = () => rootIdx || (rootIdx = rootIndex(S.cards));
+
 function sensesHtml(card) {
   return `<div class="senses">${card.senses.map((s) => `<div class="sense"><span class="pos">${esc(s.pos)}</span><span>${esc(s.zh.join('；'))}</span></div>`).join('')}</div>`;
 }
@@ -211,7 +216,7 @@ function homeView() {
     card.append(h('p', null, '<b>今天的份量完成了。</b>明天再來，間隔一天複習記得最牢。'));
   }
   if (learned >= 8) card.append(tapLabel('btn ghost', '60 秒速度挑戰', () => { sfx.unlock(); runSprint(); }, { haptic: controlHaptic(S.settings.haptics) }));
-  card.append(tapLabel('btn ghost', '全部混考（不分課）', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  card.append(tapLabel('btn ghost', '全部混考', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
   frag.append(card);
 
   const prog = h('section', 'card');
@@ -316,6 +321,8 @@ function runSession(q, mode = 'daily') {
     }
     const famHtml = familyHtml(card);
     if (famHtml) stage.append(h('div', null, famHtml).firstChild);
+    const rtHtml = rootHtml(card, roots(), isLearned);
+    if (rtHtml) stage.append(h('div', null, rtHtml).firstChild);
     if (card.fix) stage.append(h('p', 'small muted', `註：${esc(card.fix)}`));
     motion.enter(p, [...stage.children].slice(1));
     const dock = h('div', 'dock');
@@ -489,7 +496,7 @@ function mixView() {
   const learnedIds = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s).map((c) => c.id);
   const opt = { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
   const c1 = h('section', 'card');
-  c1.append(h('p', null, '不分課數，從單字表隨機抽題，題型混合「看字選意思」「句中認字」「例句填空」，每題只考一次。'));
+  c1.append(h('p', null, '從全部單字隨機抽題，題型混合「看字選意思」「句中認字」「例句填空」，每題只考一次。'));
   c1.append(row('出題範圍', learnedIds.length < 20 ? '學過 20 個字以上才能只考學過的' : null, seg('出題範圍', opt.scope,
     [['all', `全部 ${S.cards.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : [])], (v) => { opt.scope = v; })));
   c1.append(row('題數', null, seg('題數', opt.n, [[20, '20'], [50, '50'], [100, '100']], (v) => { opt.n = v; })));
@@ -654,7 +661,7 @@ function statsView() {
   if (!flags.length) cf.append(h('p', 'small muted', '還沒有。作答後覺得發音、例句或中文怪怪的，按「這張卡怪怪的」。'));
   else {
     const l = h('div', 'list');
-    flags.forEach((c) => l.append(h('div', 'list-row', `<span><b class="en">${esc(c.w)}</b> <span class="small muted">${esc(meaningLabel(c))}</span></span><span class="small muted">第 ${c.unit} 課</span>`)));
+    flags.forEach((c) => l.append(h('div', 'list-row', `<span><b class="en">${esc(c.w)}</b> <span class="small muted">${esc(meaningLabel(c))}</span></span>`)));
     cf.append(l);
     const cp = h('button', 'btn ghost small', '複製清單');
     cp.addEventListener('click', () => {
@@ -666,12 +673,27 @@ function statsView() {
   }
   wrap.append(cf);
 
-  const c5 = h('section', 'card'); c5.append(h('h3', null, '各課進度'));
-  const units = h('div', 'units');
-  const byUnit = new Map();
-  for (const c of S.cards) { const u = byUnit.get(c.unit) || { t: 0, l: 0 }; u.t++; if (S.states[c.id] && S.states[c.id].s) u.l++; byUnit.set(c.unit, u); }
-  [...byUnit.entries()].sort((a, b) => a[0] - b[0]).forEach(([u, v]) => units.append(h('div', 'unit', `第 ${u} 課<div class="progress"><i style="width:${(v.l / v.t) * 100}%"></i></div><span class="num">${v.l}/${v.t}</span>`)));
-  c5.append(units); wrap.append(c5);
+  // progress by the patterns new words are chosen by, not by textbook lesson
+  const c5 = h('section', 'card'); c5.append(h('h3', null, '分類進度'));
+  c5.append(h('p', 'small muted', '新字照單字的規律出，不照課數：同一家族的字一起學；同字根的字至少隔 3 天學、同一類的字一天最多學一個，免得搞混。點開看每一組，粗體是學過的字。'));
+  const words = (cs, mark) => cs.map((c) => (isLearned(c) ? `<b class="en">${mark ? mark(c) : esc(c.w)}</b>` : `<span class="en muted">${esc(c.w)}</span>`)).join('・');
+  const block = (title, note, groups, mark) => {
+    const all = [...new Set(groups.flatMap((g) => g.cs))], l = all.filter(isLearned).length;
+    const d = h('details', 'groups');
+    d.append(h('summary', null, `<span>${title}<span class="small muted">　${groups.length} 組</span></span><span class="num small">${l}/${all.length}</span>`));
+    d.append(h('p', 'small muted', note));
+    const list = h('div', 'list');
+    groups.forEach((g) => list.append(h('div', 'list-row', `<span>${g.label ? `<span class="small muted">${g.label}</span>　` : ''}${words(g.cs, mark)}</span><span class="num small">${g.cs.filter(isLearned).length}/${g.cs.length}</span>`)));
+    d.append(list);
+    return d;
+  };
+  const pg = patternGroups(S.cards);
+  c5.append(block('同一家族', '同一個字加上字首字尾變出來的（succeed、success），記住一個，其他的容易聯想，所以一起學。', pg.fams));
+  c5.append(block('同字根', '字根相同、字首不同（export、import），長得像容易混，所以至少隔 3 天學；學新字時會列出你學過的同字根字。只列查證過真的同源、而且看得出字根的字。', pg.roots, (c) => rootMark(c.w, c.rt[0])));
+  c5.append(block('同一類', '同一類的字（各種情緒、職業）一起學容易互相干擾，所以一天最多學一個。', pg.cats));
+  const other = pg.other;
+  c5.append(h('p', 'small muted', `另外 ${other} 個字找不到可靠的規律，打散出現。`));
+  wrap.append(c5);
   return wrap;
 }
 

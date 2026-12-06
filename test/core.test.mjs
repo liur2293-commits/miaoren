@@ -377,3 +377,43 @@ test('session: new words of one family come base word first', () => {
     assert.deepEqual(fam, [8, 9, 7]);
   }
 });
+
+import { rootIndex, rootMark, rootHtml, patternGroups } from '../js/groups.js';
+
+test('groups: a learn card names the root and lists only the words of that root already learned', () => {
+  const sense = (zh) => [{ pos: 'v.', zh: [zh] }];
+  const cards = [
+    { id: 0, w: 'export', rt: ['port', '搬運'], senses: sense('出口'), fam: [], cat: [] },
+    { id: 1, w: 'import', rt: ['port', '搬運'], senses: sense('進口'), fam: [], cat: [] },
+    { id: 2, w: 'support', rt: ['port', '搬運'], senses: sense('支持'), fam: [], cat: [] },
+    { id: 3, w: 'expect', rt: ['spect', '看'], senses: sense('期待'), fam: [], cat: [] },
+    { id: 4, w: 'fame', senses: sense('名聲'), fam: [], cat: [] },
+  ];
+  const idx = rootIndex(cards);
+  const learned = new Set([1]);
+  const html = rootHtml(cards[0], idx, (c) => learned.has(c.id));
+  assert.match(html, /字根 <b class="en">port<\/b> 是「搬運」/);
+  assert.match(html, /im<b>port<\/b>/);                     // the learned one is listed, root in bold
+  assert.doesNotMatch(html, /support/);                       // the unlearned one is only counted
+  assert.match(html, /還有 1 個同字根的字/);
+  assert.equal(rootHtml(cards[4], idx, () => true), '');
+  assert.equal(rootMark('expect', 'spect'), 'ex<b>pect</b>');  // ex(s)pect
+  assert.equal(rootMark('conduct', 'duce / duct'), 'con<b>duct</b>');
+});
+
+test('groups: the stats page lists families, roots and kinds, and counts the words in none', () => {
+  const s = [{ pos: 'n.', zh: ['x'] }];
+  const cards = [
+    { id: 0, w: 'succeed', g: 5, gi: 0, fam: [1], cat: [], senses: s },
+    { id: 1, w: 'success', g: 5, gi: 1, fam: [0], cat: [], senses: s },
+    { id: 2, w: 'export', g: 6, gi: 0, fam: [], cat: [], rt: ['port', '搬運'], senses: s },
+    { id: 3, w: 'import', g: 7, gi: 0, fam: [], cat: [], rt: ['port', '搬運'], senses: s },
+    { id: 4, w: 'clerk', g: 8, gi: 0, fam: [], cat: ['jobs'], senses: s },
+    { id: 5, w: 'fame', g: 9, gi: 0, fam: [], cat: [], senses: s },
+  ];
+  const pg = patternGroups(cards);
+  assert.deepEqual(pg.fams.map((f) => f.cs.map((c) => c.w)), [['succeed', 'success']]);
+  assert.deepEqual(pg.roots.map((r) => r.cs.map((c) => c.w)), [['export', 'import']]);
+  assert.equal(pg.cats[0].label, '職業');
+  assert.equal(pg.other, 1);
+});

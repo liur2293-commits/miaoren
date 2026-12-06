@@ -10,6 +10,7 @@ Writes ../private/build/groups.json, which tools/encrypt.mjs merges into the car
          (considerable/considerate), antonyms and confusables from the review, and words sharing a root behind
          different prefixes (contain/maintain/obtain)
   cat    kinds of thing (feelings, jobs, food ...): at most one new word of a kind per day
+  rt     [root, meaning] for words sharing a real root (root_show in the review); shown on the learn card and stats page
 
 Families come from affix rules (Bauer & Nation 1993 word families: a base and the derived forms a learner can understand
 without learning each separately), then the hand review in groups-review.json cuts opaque links (custom/customer) and
@@ -170,6 +171,17 @@ def build(cards, review):
             if known(w):
                 cat[w].append(name)
 
+    root = {}
+    for r in review.get('root_show', []):
+        ws = [w for w in r['w'] if known(w)]
+        for w in ws:
+            if w in root:
+                raise SystemExit(f'{w} is in two shown roots')
+            root[w] = [r['r'], r['zh']]
+        for i, a in enumerate(ws):           # the learn card says these come at least 3 days apart
+            for b in ws[i + 1:]:
+                keep_apart(a, b, 'root ' + r['r'])
+
     out = {}
     for c in cards:
         w = c['w']
@@ -180,6 +192,8 @@ def build(cards, review):
             'apart': sorted(W[x]['id'] for x in apart[w]),
             'cat': cat.get(w, []),
         }
+        if w in root:
+            out[str(c['id'])]['rt'] = root[w]
     reasons = {' / '.join(sorted(k)): sorted(v) for k, v in why.items()}
     return out, fams, reasons, sorted(unknown)
 

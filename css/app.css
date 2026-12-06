@@ -151,9 +151,12 @@ input[type="date"] { border: 1.5px solid var(--ink); border-radius: 10px; paddin
 .list { display: flex; flex-direction: column; }
 .list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list-row:last-child { border-bottom: 0; }
-.units { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
-.unit { background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; padding: 6px; text-align: center; font-size: 0.78rem; }
-.unit .progress { height: 6px; margin-top: 4px; }
+details.groups { border-top: 1px solid var(--line); }
+details.groups summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; font-weight: 600; }
+details.groups summary::-webkit-details-marker { display: none; }
+details.groups summary > span:first-child::before { content: "▸ "; color: var(--muted); }
+details.groups[open] summary > span:first-child::before { content: "▾ "; }
+details.groups .list-row .en b { color: var(--mark); }
 .forecast { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
 .forecast > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; font-size: 0.72rem; color: var(--muted); }
 .forecast i { display: block; width: 100%; background: var(--mark); border-radius: 4px 4px 0 0; min-height: 2px; }
