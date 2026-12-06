@@ -59,3 +59,75 @@ export function patternGroups(cards) {
   const other = cards.filter((c) => !(c.fam && c.fam.length) && !c.rt && !(c.cat && c.cat.length)).length;
   return { fams, roots, cats, other };
 }
+
+/* ---------- group drill: words of one root or one family practised together, learned words only ---------- */
+
+function shuffle(arr, rng) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const items = (z) => z.split('、');
+/** Two root meanings that share an item ("看", "拿") cannot both be choices. */
+export const sameMeaning = (a, b) => items(a).some((x) => items(b).includes(x));
+/** b would also be a right answer for a's meaning: a shared part of speech with a shared Chinese meaning. */
+export function clash(a, b) {
+  for (const s of a.senses) for (const t of b.senses) {
+    const p = t.pos.split(' ');
+    if (s.pos.split(' ').some((x) => p.includes(x)) && s.zh.some((z) => t.zh.includes(z))) return true;
+  }
+  return false;
+}
+
+/**
+ * Groups with at least two learned words: shared roots first ({kind:'root', rt, cs}), then word families ({kind:'fam', cs}).
+ * Words not yet learned stay out: they are learned at least 3 days apart on purpose, and an unknown look-alike as a
+ * choice could be ruled out without knowing either word.
+ */
+export function drillGroups(cards, isLearned) {
+  const roots = [];
+  for (const cs of rootIndex(cards).values()) { const l = cs.filter(isLearned); if (l.length >= 2) roots.push({ kind: 'root', rt: cs[0].rt, cs: l }); }
+  const byFam = new Map();
+  for (const c of cards) if (c.fam && c.fam.length && isLearned(c)) { if (!byFam.has(c.g)) byFam.set(c.g, []); byFam.get(c.g).push(c); }
+  const fams = [...byFam.values()].filter((cs) => cs.length >= 2).map((cs) => ({ kind: 'fam', cs: cs.sort((a, b) => (a.gi || 0) - (b.gi || 0)) }));
+  return { roots, fams };
+}
+
+/**
+ * The questions of one group.
+ * root groups: what the root means (four root meanings, none sharing a meaning with another).
+ * every group: "which word means this" for all but one of its words, picked at random, the choices being words of the same
+ * group: at least one word is always left unasked (at most three are asked), so the last question cannot be answered
+ * by elimination.
+ */
+export function groupQuestions(g, rootMeanings, rng) {
+  const qs = [];
+  if (g.kind === 'root') {
+    const c = shuffle(g.cs, rng)[0];
+    const wrong = [];
+    for (const z of shuffle(rootMeanings, rng)) {
+      if (wrong.length === 3) break;
+      if (!sameMeaning(z, g.rt[1]) && !wrong.some((w) => sameMeaning(w, z))) wrong.push(z);
+    }
+    if (wrong.length === 3) qs.push({ type: 'root', id: c.id, answer: g.rt[1], options: shuffle([g.rt[1], ...wrong], rng) });
+  }
+  for (const t of shuffle(g.cs, rng).slice(0, Math.min(g.cs.length - 1, 3))) {
+    const others = shuffle(g.cs.filter((c) => c.id !== t.id && !clash(t, c) && !clash(c, t)), rng).slice(0, 3);
+    if (others.length) qs.push({ type: 'pick', id: t.id, options: shuffle([t, ...others], rng).map((c) => c.id) });
+  }
+  return qs;
+}
+
+/** One round: groups in random order, roots before families, until about `want` questions. */
+export function buildDrill(cards, isLearned, rng, want = 15) {
+  const { roots, fams } = drillGroups(cards, isLearned);
+  const meanings = [...new Set(cards.filter((c) => c.rt).map((c) => c.rt[1]))];
+  const blocks = [];
+  let n = 0;
+  for (const g of [...shuffle(roots, rng), ...shuffle(fams, rng)]) {
+    if (n >= want) break;
+    const qs = groupQuestions(g, meanings, rng);
+    if (qs.length) { blocks.push({ ...g, qs }); n += qs.length; }
+  }
+  return blocks;
+}

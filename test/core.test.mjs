@@ -378,7 +378,7 @@ test('session: new words of one family come base word first', () => {
   }
 });
 
-import { rootIndex, rootMark, rootHtml, patternGroups } from '../js/groups.js';
+import { rootIndex, rootMark, rootHtml, patternGroups, drillGroups, groupQuestions, buildDrill, clash, sameMeaning } from '../js/groups.js';
 
 test('groups: a learn card names the root and lists only the words of that root already learned', () => {
   const sense = (zh) => [{ pos: 'v.', zh: [zh] }];
@@ -416,4 +416,55 @@ test('groups: the stats page lists families, roots and kinds, and counts the wor
   assert.deepEqual(pg.roots.map((r) => r.cs.map((c) => c.w)), [['export', 'import']]);
   assert.equal(pg.cats[0].label, '職業');
   assert.equal(pg.other, 1);
+});
+
+test('drill: only learned words, two or more per group; every question has one right answer from the same group', () => {
+  const s = (pos, zh) => [{ pos, zh }];
+  const cards = [
+    { id: 0, w: 'export', rt: ['port', '搬運'], senses: s('v.', ['出口']), fam: [], g: 10 },
+    { id: 1, w: 'import', rt: ['port', '搬運'], senses: s('v.', ['進口']), fam: [], g: 11 },
+    { id: 2, w: 'support', rt: ['port', '搬運'], senses: s('v.', ['支持']), fam: [], g: 12 },
+    { id: 3, w: 'transport', rt: ['port', '搬運'], senses: s('v.', ['運輸']), fam: [], g: 13 },
+    { id: 4, w: 'transfer', rt: ['fer', '帶、運'], senses: s('v.', ['轉移']), fam: [], g: 14 },
+    { id: 5, w: 'expect', rt: ['spect', '看'], senses: s('v.', ['期待']), fam: [], g: 15 },
+    { id: 6, w: 'advise', rt: ['vis / view', '看'], senses: s('v.', ['勸告']), fam: [], g: 16 },
+    { id: 7, w: 'accept', rt: ['cept', '拿'], senses: s('v.', ['接受']), fam: [], g: 17 },
+    { id: 8, w: 'reject', rt: ['ject', '丟、投'], senses: s('v.', ['拒絕']), fam: [], g: 18 },
+    { id: 9, w: 'succeed', senses: s('v.', ['成功']), fam: [10], g: 20, gi: 0 },
+    { id: 10, w: 'success', senses: s('n.', ['成功']), fam: [9], g: 20, gi: 1 },
+    { id: 11, w: 'fame', senses: s('n.', ['名聲']), fam: [12], g: 21, gi: 0 },
+    { id: 12, w: 'famous', senses: s('adj.', ['有名的']), fam: [11], g: 21, gi: 1 },
+  ];
+  const learned = new Set([0, 1, 2, 3, 9, 10, 11]);
+  const isL = (c) => learned.has(c.id);
+  const { roots, fams } = drillGroups(cards, isL);
+  assert.deepEqual(roots.map((g) => g.cs.map((c) => c.w)), [['export', 'import', 'support', 'transport']]);
+  assert.deepEqual(fams.map((g) => g.cs.map((c) => c.w)), [['succeed', 'success']]);   // fame/famous: famous not learned
+
+  assert.equal(clash(cards[9], cards[10]), false);         // same Chinese, different part of speech: still one right answer
+  assert.equal(clash(cards[9], { senses: s('v.', ['成功；勝利'].flatMap((x) => x.split('；'))) }), true);
+  assert.equal(sameMeaning('做、推動', '做'), true);
+
+  const meanings = [...new Set(cards.filter((c) => c.rt).map((c) => c.rt[1]))].concat(['破裂', '建造', '關閉', '握住']);
+  for (let k = 0; k < 30; k++) {
+    let r = k + 1; const rng = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+    const qs = groupQuestions(roots[0], meanings, rng);
+    const root = qs.filter((q) => q.type === 'root'), pick = qs.filter((q) => q.type === 'pick');
+    assert.equal(root.length, 1);
+    assert.equal(root[0].options.length, 4);
+    assert.ok(root[0].options.includes('搬運'));
+    for (const a of root[0].options) for (const b of root[0].options) if (a !== b) assert.equal(sameMeaning(a, b), false);
+    assert.equal(pick.length, 3);                          // four learned words: three asked, one never, so no elimination
+    assert.equal(new Set(pick.map((q) => q.id)).size, 3);
+    for (const q of pick) {
+      assert.ok(q.options.includes(q.id));
+      assert.ok(q.options.every((id) => [0, 1, 2, 3].includes(id)));
+    }
+    const fq = groupQuestions(fams[0], meanings, rng);
+    assert.equal(fq.length, 1);                            // two words: one question, two choices
+    assert.deepEqual([...fq[0].options].sort((a, b) => a - b), [9, 10]);
+  }
+  const blocks = buildDrill(cards, isL, Math.random, 15);
+  assert.equal(blocks[0].kind, 'root');                    // roots before families
+  assert.equal(blocks.length, 2);
 });
