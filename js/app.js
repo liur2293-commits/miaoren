@@ -1,16 +1,16 @@
-import { createStore } from './store.js?v=mxab34le';
-import { decryptBundle } from './crypto.js?v=mxab34le';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxab34le';
-import { createSession } from './session.js?v=mxab34le';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxab34le';
-import { sfx } from './sfx.js?v=mxab34le';
-import { voice } from './audio.js?v=mxab34le';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxab34le';
-import { meaningLabel, pickOptions } from './options.js?v=mxab34le';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxab34le';
-import { motion } from './motion.js?v=mxab34le';
-import { playIntro } from './intro.js?v=mxab34le';
-import { variants, sentKey } from './sent.js?v=mxab34le';
+import { createStore } from './store.js?v=mxbe745q';
+import { decryptBundle } from './crypto.js?v=mxbe745q';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxbe745q';
+import { createSession } from './session.js?v=mxbe745q';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxbe745q';
+import { sfx } from './sfx.js?v=mxbe745q';
+import { voice } from './audio.js?v=mxbe745q';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxbe745q';
+import { meaningLabel, pickOptions } from './options.js?v=mxbe745q';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxbe745q';
+import { motion } from './motion.js?v=mxbe745q';
+import { playIntro } from './intro.js?v=mxbe745q';
+import { variants, sentKey } from './sent.js?v=mxbe745q';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -267,7 +267,7 @@ function runSession(q, mode = 'daily') {
     const famRow = e.target.closest('[data-fam]');
     if (famRow) { const fid = Number(famRow.dataset.fam); if (voice.has(fid)) { voice.playWord(fid); pulse(famRow); } return; }
     const line = e.target.closest('[data-say="s"]');
-    const sk = say.sk || 's';
+    const sk = (line && line.dataset.sk) || say.sk || 's';
     if (line && voice.has(id, sk)) { voice.playSentence(id, sk); pulse(line); }
     else if (voice.has(id)) { voice.playWord(id); pulse(stage.querySelector('.word') || stage.querySelector('[data-say="w"]')); }
   });
@@ -303,10 +303,16 @@ function runSession(q, mode = 'daily') {
     const p = h('div', 'prompt', `<span class="kind">新字</span><div class="word">${esc(card.w)}</div>`);
     if (voice.has(item.id)) p.append(sayHint());
     stage.append(p, h('div', 'card', sensesHtml(card)));
+    // A new word shows all its sentences: meeting it in several different sentences at once helps the meaning carry
+    // over to new text. The one that is read out comes first; later questions still take them in turn.
     if (sen) {
-      const s = h('div', 'sentence', `${markSentence(sen.s, sen.t)}<div class="small muted" style="font-family:var(--f-zh)">${esc(sen.zh)}</div>`);
-      s.dataset.say = 's';
-      stage.append(s);
+      const vs = variants(S.sentences, item.id), first = (item.sv || 0) % vs.length;
+      vs.forEach((_, k) => {
+        const i = (first + k) % vs.length, v = vs[i];
+        const s = h('div', 'sentence', `${markSentence(v.s, v.t)}<div class="small muted" style="font-family:var(--f-zh)">${esc(v.zh)}</div>`);
+        s.dataset.say = 's'; s.dataset.sk = sentKey(i);
+        stage.append(s);
+      });
     }
     const famHtml = familyHtml(card);
     if (famHtml) stage.append(h('div', null, famHtml).firstChild);
