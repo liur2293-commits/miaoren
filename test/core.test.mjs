@@ -378,7 +378,7 @@ test('session: new words of one family come base word first', () => {
   }
 });
 
-import { rootIndex, rootMark, rootHtml, patternGroups, drillGroups, groupQuestions, buildDrill, clash, sameMeaning } from '../js/groups.js';
+import { rootIndex, rootMark, rootHtml, patternGroups, drillGroups, groupQuestions, buildDrill, sameMeaning, meaningOverlap, meaningClusters, zhLabel, differ } from '../js/groups.js';
 
 test('groups: a learn card names the root and lists only the words of that root already learned', () => {
   const sense = (zh) => [{ pos: 'v.', zh: [zh] }];
@@ -418,53 +418,97 @@ test('groups: the stats page lists families, roots and kinds, and counts the wor
   assert.equal(pg.other, 1);
 });
 
-test('drill: only learned words, two or more per group; every question has one right answer from the same group', () => {
+test('drill: meaning only; a word that differs only in part of speech is never a wrong choice', () => {
+  const s = (pos, zh) => [{ pos, zh }];
+  const care = { id: 0, w: 'care', senses: [{ pos: 'v.', zh: ['關心', '在意'] }, { pos: 'n.', zh: ['照料', '小心'] }] };
+  const careful = { id: 1, w: 'careful', senses: s('adj.', ['小心的']) };
+  const careless = { id: 2, w: 'careless', senses: s('adj.', ['粗心的']) };
+  const carelessly = { id: 3, w: 'carelessly', senses: s('adv.', ['粗心地']) };
+  assert.equal(meaningOverlap(care, careful), true);          // 小心 / 小心的: the exam does not test the difference
+  assert.equal(meaningOverlap(careless, carelessly), true);
+  assert.equal(meaningOverlap(care, careless), false);
+  assert.equal(meaningOverlap({ senses: s('v.', ['注意到']) }, { senses: s('v.', ['注意']) }), true);
+  assert.equal(meaningOverlap({ senses: s('adj.', ['（口語）非常好的']) }, { senses: s('adj.', ['非常好']) }), true);
+  assert.equal(meaningOverlap({ senses: s('n.', ['會議、大會']) }, { senses: s('n.', ['大會']) }), true);
+  assert.deepEqual(meaningClusters([care, careful, careless, carelessly]).map((cl) => cl.map((c) => c.w)), [['care', 'careful'], ['careless', 'carelessly']]);
+  assert.equal(zhLabel(care), '關心；在意；照料；小心');
+  assert.equal(zhLabel({ senses: [{ pos: 'v.', zh: ['支持'] }, { pos: 'n.', zh: ['支持', '撫養'] }] }), '支持；撫養');
+  // inside a family, different Chinese is not enough: only the same part of speech or a negation counts as another meaning
+  const f = (w, pos, zh) => ({ w, g: 7, senses: s(pos, [zh]) });
+  assert.equal(differ(f('accurate', 'adj.', '精確的'), f('accuracy', 'n.', '正確性')), false);
+  assert.equal(differ(f('employer', 'n.', '雇主'), f('employee', 'n.', '員工')), true);
+  assert.equal(differ(f('careful', 'adj.', '小心的'), f('careless', 'adj.', '粗心的')), true);
+  assert.equal(differ(f('patient', 'adj.', '有耐心的'), f('impatient', 'adj.', '沒耐心的')), true);
+  assert.equal(differ(f('value', 'v.', '重視'), f('invaluable', 'adj.', '無價的')), true);
+  assert.equal(differ(f('accurate', 'adj.', '精確的'), { w: 'accuracy', g: 8, senses: s('n.', ['正確性']) }), true);   // two families
+  assert.equal(sameMeaning('做、推動', '做'), true);
+});
+
+test('drill: groups with two or more meanings, every word asked, wrong choices of the same part of speech from outside too', () => {
   const s = (pos, zh) => [{ pos, zh }];
   const cards = [
     { id: 0, w: 'export', rt: ['port', '搬運'], senses: s('v.', ['出口']), fam: [], g: 10 },
     { id: 1, w: 'import', rt: ['port', '搬運'], senses: s('v.', ['進口']), fam: [], g: 11 },
-    { id: 2, w: 'support', rt: ['port', '搬運'], senses: s('v.', ['支持']), fam: [], g: 12 },
+    { id: 2, w: 'support', rt: ['port', '搬運'], senses: s('v.', ['支持']), fam: [], g: 12, conf: [3] },
     { id: 3, w: 'transport', rt: ['port', '搬運'], senses: s('v.', ['運輸']), fam: [], g: 13 },
     { id: 4, w: 'transfer', rt: ['fer', '帶、運'], senses: s('v.', ['轉移']), fam: [], g: 14 },
     { id: 5, w: 'expect', rt: ['spect', '看'], senses: s('v.', ['期待']), fam: [], g: 15 },
     { id: 6, w: 'advise', rt: ['vis / view', '看'], senses: s('v.', ['勸告']), fam: [], g: 16 },
     { id: 7, w: 'accept', rt: ['cept', '拿'], senses: s('v.', ['接受']), fam: [], g: 17 },
     { id: 8, w: 'reject', rt: ['ject', '丟、投'], senses: s('v.', ['拒絕']), fam: [], g: 18 },
-    { id: 9, w: 'succeed', senses: s('v.', ['成功']), fam: [10], g: 20, gi: 0 },
-    { id: 10, w: 'success', senses: s('n.', ['成功']), fam: [9], g: 20, gi: 1 },
-    { id: 11, w: 'fame', senses: s('n.', ['名聲']), fam: [12], g: 21, gi: 0 },
-    { id: 12, w: 'famous', senses: s('adj.', ['有名的']), fam: [11], g: 21, gi: 1 },
+    { id: 9, w: 'succeed', senses: s('v.', ['成功']), fam: [10, 11], g: 20, gi: 0 },
+    { id: 10, w: 'success', senses: s('n.', ['成功']), fam: [9, 11], g: 20, gi: 1 },
+    { id: 11, w: 'successful', senses: s('adj.', ['成功的']), fam: [9, 10], g: 20, gi: 2 },
+    { id: 12, w: 'careful', senses: s('adj.', ['小心的']), fam: [13], g: 21, gi: 0 },
+    { id: 13, w: 'careless', senses: s('adj.', ['粗心的']), fam: [12], g: 21, gi: 1 },
+    { id: 14, w: 'carry', senses: s('v.', ['搬運']), fam: [], g: 22 },
+    { id: 15, w: 'deliver', senses: s('v.', ['遞送']), fam: [], g: 23 },
+    { id: 16, w: 'happy', senses: s('adj.', ['快樂的']), fam: [], g: 24 },
   ];
-  const learned = new Set([0, 1, 2, 3, 9, 10, 11]);
+  const all = () => true;
+  const learned = new Set([0, 1, 9, 10, 12]);
   const isL = (c) => learned.has(c.id);
-  const { roots, fams } = drillGroups(cards, isL);
-  assert.deepEqual(roots.map((g) => g.cs.map((c) => c.w)), [['export', 'import', 'support', 'transport']]);
-  assert.deepEqual(fams.map((g) => g.cs.map((c) => c.w)), [['succeed', 'success']]);   // fame/famous: famous not learned
-
-  assert.equal(clash(cards[9], cards[10]), false);         // same Chinese, different part of speech: still one right answer
-  assert.equal(clash(cards[9], { senses: s('v.', ['成功；勝利'].flatMap((x) => x.split('；'))) }), true);
-  assert.equal(sameMeaning('做、推動', '做'), true);
+  const A = drillGroups(cards, all);
+  assert.deepEqual(A.roots.map((g) => g.cs.map((c) => c.w)), [['export', 'import', 'support', 'transport']]);   // other roots have one word
+  assert.deepEqual(A.fams.map((g) => g.cs.map((c) => c.w)), [['careful', 'careless']]);   // succeed/success/successful all mean 成功: nothing to ask
+  assert.equal(A.roots[0].key, 'r:port|搬運');
+  const L = drillGroups(cards, isL);
+  assert.deepEqual(L.roots.map((g) => g.cs.map((c) => c.w)), [['export', 'import']]);
+  assert.equal(L.fams.length, 0);
 
   const meanings = [...new Set(cards.filter((c) => c.rt).map((c) => c.rt[1]))].concat(['破裂', '建造', '關閉', '握住']);
   for (let k = 0; k < 30; k++) {
     let r = k + 1; const rng = () => ((r = (r * 16807) % 2147483647) / 2147483647);
-    const qs = groupQuestions(roots[0], meanings, rng);
-    const root = qs.filter((q) => q.type === 'root'), pick = qs.filter((q) => q.type === 'pick');
+    const qs = groupQuestions(A.roots[0], cards, meanings, rng);
+    const root = qs.filter((q) => q.type === 'root'), words = qs.filter((q) => q.type !== 'root');
     assert.equal(root.length, 1);
     assert.equal(root[0].options.length, 4);
     assert.ok(root[0].options.includes('搬運'));
     for (const a of root[0].options) for (const b of root[0].options) if (a !== b) assert.equal(sameMeaning(a, b), false);
-    assert.equal(pick.length, 3);                          // four learned words: three asked, one never, so no elimination
-    assert.equal(new Set(pick.map((q) => q.id)).size, 3);
-    for (const q of pick) {
+    assert.deepEqual(words.map((q) => q.id).sort((a, b) => a - b), [0, 1, 2, 3]);   // every word, once
+    assert.ok(words.some((q) => q.type === 'pick') && words.some((q) => q.type === 'mean'));
+    for (const q of words) {
+      assert.equal(q.options.length, 4);
+      assert.equal(new Set(q.options).size, 4);
       assert.ok(q.options.includes(q.id));
-      assert.ok(q.options.every((id) => [0, 1, 2, 3].includes(id)));
+      const t = cards[q.id];
+      for (const o of q.options) if (o !== q.id) {
+        assert.equal(meaningOverlap(t, cards[o]), false);   // one right answer, by meaning
+        assert.equal(cards[o].senses[0].pos, 'v.');         // same part of speech, as in the exam
+      }
     }
-    const fq = groupQuestions(fams[0], meanings, rng);
-    assert.equal(fq.length, 1);                            // two words: one question, two choices
-    assert.deepEqual([...fq[0].options].sort((a, b) => a - b), [9, 10]);
+    for (const q of groupQuestions(L.roots[0], cards, meanings, rng).filter((x) => x.type !== 'root')) {   // two words: the rest from outside
+      assert.equal(q.options.length, 4);
+      assert.ok(q.options.includes(q.id === 0 ? 1 : 0));
+      for (const o of q.options) assert.equal(cards[o].senses[0].pos, 'v.');
+    }
+    const fq = groupQuestions(A.fams[0], cards, meanings, rng);
+    assert.equal(fq.length, 2);
+    for (const q of fq) assert.ok(q.options.includes(q.id === 12 ? 13 : 12));   // the family word is always a choice
   }
-  const blocks = buildDrill(cards, isL, Math.random, 15);
-  assert.equal(blocks[0].kind, 'root');                    // roots before families
-  assert.equal(blocks.length, 2);
+  const blocks = buildDrill(cards, all, Math.random, { want: 20 });
+  assert.deepEqual(blocks.map((b) => b.kind), ['root', 'fam']);
+  const one = buildDrill(cards, all, Math.random, { only: A.fams[0] });
+  assert.equal(one.length, 1);
+  assert.equal(one[0].qs.length, 2);
 });

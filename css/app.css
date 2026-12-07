@@ -158,6 +158,12 @@ details.groups summary::-webkit-details-marker { display: none; }
 details.groups summary > span:first-child::before { content: "▸ "; color: var(--muted); }
 details.groups[open] summary > span:first-child::before { content: "▾ "; }
 details.groups .list-row .en b { color: var(--mark); }
+.prompt .mean { font-size: 1.3rem; font-weight: 700; line-height: 1.45; max-width: 100%; overflow-wrap: anywhere; }
+.same-mean { display: flex; flex-direction: column; gap: 4px; border-left: 3px solid var(--line); padding-left: 10px; margin: 2px 0; }
+.fam-row.miss .en, .fam-row.miss .en b { color: var(--mark); text-decoration: underline; text-underline-offset: 4px; }
+.pick-group { position: relative; cursor: pointer; min-height: 44px; align-items: center; }
+.list-row.has-go { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.list-row .drill-go { min-height: 40px; padding: 4px 14px; }
 .forecast { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 120px; }
 .forecast > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; font-size: 0.72rem; color: var(--muted); }
 .forecast i { display: block; width: 100%; background: var(--mark); border-radius: 4px 4px 0 0; min-height: 2px; }

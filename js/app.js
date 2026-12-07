@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxc10gpa';
-import { decryptBundle } from './crypto.js?v=mxc10gpa';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxc10gpa';
-import { createSession } from './session.js?v=mxc10gpa';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxc10gpa';
-import { sfx } from './sfx.js?v=mxc10gpa';
-import { voice } from './audio.js?v=mxc10gpa';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxc10gpa';
-import { meaningLabel, pickOptions } from './options.js?v=mxc10gpa';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxc10gpa';
-import { motion } from './motion.js?v=mxc10gpa';
-import { playIntro } from './intro.js?v=mxc10gpa';
-import { variants, sentKey } from './sent.js?v=mxc10gpa';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill } from './groups.js?v=mxc10gpa';
+import { createStore } from './store.js?v=mxdbrwj3';
+import { decryptBundle } from './crypto.js?v=mxdbrwj3';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxdbrwj3';
+import { createSession } from './session.js?v=mxdbrwj3';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxdbrwj3';
+import { sfx } from './sfx.js?v=mxdbrwj3';
+import { voice } from './audio.js?v=mxdbrwj3';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxdbrwj3';
+import { meaningLabel, pickOptions } from './options.js?v=mxdbrwj3';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxdbrwj3';
+import { motion } from './motion.js?v=mxdbrwj3';
+import { playIntro } from './intro.js?v=mxdbrwj3';
+import { variants, sentKey } from './sent.js?v=mxdbrwj3';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxdbrwj3';
 
-const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true };
+const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
 const SPRINT_MS = 60000;
 
@@ -574,30 +574,64 @@ function runSprint() {
   q();
 }
 
-/* ---------- group drill: one root or one family at a time (practice only, does not change the schedule) ---------- */
+/* ---------- group drill: one root or one family at a time, meaning only (practice only, does not change the schedule) ---------- */
+const drillScope = () => (S.settings.drillScope === 'learned' ? isLearned : () => true);
+function startDrill(only) {
+  sfx.unlock();
+  const make = () => buildDrill(S.cards, drillScope(), rng, { only });
+  runDrill(make(), make);
+}
+const drillWords = (g) => g.cs.map((c) => (g.kind === 'root' ? rootMark(c.w, g.rt[0]) : esc(c.w))).join('・');
+// a group's words, the ones whose meanings overlap side by side (they never count against each other)
+function groupTable(b, missed) {
+  const word = (c) => (b.kind === 'root' ? rootMark(c.w, b.rt[0]) : affixHtml(c.w, b.cs[0].w));
+  const rowOf = (c) => `<div class="fam-row${missed && missed.has(c.id) ? ' miss' : ''}" data-fam="${c.id}"><span class="en">${word(c)}</span><span>${esc(zhLabel(c))}</span></div>`;
+  const parts = meaningClusters(b.cs).map((cl) => (cl.length > 1 ? `<div class="same-mean"><div class="small muted">意思重疊（多半只差詞性），不會互相當錯誤選項</div>${cl.map(rowOf).join('')}</div>` : rowOf(cl[0])));
+  return `<div class="family"><div class="small muted">點字可以聽發音${missed && missed.size ? '・紅色是這組答錯的' : ''}</div>${parts.join('')}</div>`;
+}
+
 function drillView() {
   const wrap = h('div', 'set');
   const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '同字根・同家族練習')); wrap.append(top);
-  const { roots, fams } = drillGroups(S.cards, isLearned);
+  const scope = S.settings.drillScope === 'learned' ? 'learned' : 'all';
+  const { roots, fams } = drillGroups(S.cards, drillScope());
   const c1 = h('section', 'card');
-  c1.append(h('p', null, '一次練一組長得像的字：先問字根是什麼意思，再看中文，從同一組的字裡選出對的那個，每組練完把整組放在一起對照。'));
-  c1.append(h('p', 'small muted', '只用你學會的字出題。還沒學的同組字會刻意隔幾天才學，太早放在一起容易搞混，所以要學會後才會出現在這裡。這個練習不會改變複習排程。'));
-  c1.append(h('div', 'counts', `<div class="count"><span>可以練的同字根組</span><span class="num">${roots.length}</span></div><div class="count"><span>可以練的同家族組</span><span class="num">${fams.length}</span></div>`));
+  c1.append(h('p', null, '一次練一組長得像的字，只考意思：看中文選英文、看英文選中文，每個字都會考到，答錯的稍後再考一次。'));
+  c1.append(h('p', 'small muted', '統測不考詞性，所以意思重疊、只差詞性的字（care 小心／careful 小心的）不會互相當錯誤選項。這個練習不會改變複習排程。'));
+  c1.append(row('出題範圍', scope === 'all' ? '有沒學過的字時，先把整組看一遍再考' : '只用你已經學會的字', seg('出題範圍', scope, [['all', '整組'], ['learned', '只用學過的']], (v) => { S.settings.drillScope = v; saveSettings(); screen(drillView()); })));
+  c1.append(h('div', 'counts', `<div class="count"><span>同字根組</span><span class="num">${roots.length}</span></div><div class="count"><span>同家族組</span><span class="num">${fams.length}</span></div>`));
   wrap.append(c1);
   if (!roots.length && !fams.length) {
-    wrap.append(h('p', 'small muted', '還沒有可以練的組：同一組要學會至少 2 個字。照每天的進度學新字，同家族的字很快就會湊齊。'));
-  } else {
-    wrap.append(tapLabel('btn primary big-start', '開始練習', () => { sfx.unlock(); runDrill(buildDrill(S.cards, isLearned, rng)); }, { haptic: controlHaptic(S.settings.haptics) }));
-    if (!roots.length) wrap.append(h('p', 'small muted', '同字根的組要學會同一組 2 個字以上才會出現，現在先練同家族的字。'));
+    wrap.append(h('p', 'small muted', '還沒有可以練的組：同一組要學會至少 2 個意思不同的字。可以改成「整組」，或照每天的進度學新字。'));
+    return wrap;
   }
+  wrap.append(tapLabel('btn primary big-start', '隨機練幾組（約 20 題）', () => startDrill(null), { haptic: controlHaptic(S.settings.haptics) }));
+  wrap.append(h('p', 'small muted', '提醒：長得像的字一起學容易互相干擾，所以每天學新字時會把它們隔開；這裡是刻意放在一起比較。練完反而更混的話，先回去照每天的進度。'));
+  const c2 = h('section', 'card');
+  c2.append(h('h3', null, '挑一組練'));
+  const list = (title, groups) => {
+    const d = h('details', 'groups');
+    d.append(h('summary', null, `<span>${title}<span class="small muted">　${groups.length} 組</span></span>`));
+    const l = h('div', 'list');
+    groups.forEach((g) => {
+      const r = tapLabel('list-row pick-group', `<span>${g.kind === 'root' ? `<span class="small muted"><b class="en">${esc(g.rt[0])}</b> ${esc(g.rt[1])}</span>　` : ''}<span class="en">${drillWords(g)}</span></span><span class="num small">${g.cs.length} 字 ›</span>`, () => startDrill(g), { haptic: controlHaptic(S.settings.haptics), once: false });
+      l.append(r);
+    });
+    d.append(l);
+    return d;
+  };
+  if (roots.length) c2.append(list('同字根', roots));
+  if (fams.length) c2.append(list('同一家族', fams));
+  wrap.append(c2);
   return wrap;
 }
 
-function runDrill(blocks) {
+function runDrill(blocks, again) {
   S.inSession = true; keepAwake(true);
-  const total = blocks.reduce((n, b) => n + b.qs.length, 0);
-  let answered = 0, score = 0, combo = 0, bi = 0, qi = 0, done = false;
-  const misses = [];
+  let total = blocks.reduce((n, b) => n + b.qs.length, 0);
+  let answered = 0, score = 0, combo = 0, bi = 0, qi = 0, done = false, studied = false;
+  let blockMiss = new Set(), retried = new Set();
+  const misses = [], rootMisses = [];
   const wrap = h('div', 'session');
   const topBar = h('div', 's-top');
   const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', '結束練習');
@@ -613,25 +647,38 @@ function runDrill(blocks) {
   });
   const go = (fn) => { voice.stop(); fn(); };
   const head = (b) => (b.kind === 'root' ? `同字根 <b class="en">${esc(b.rt[0])}</b>` : '同一家族');
+  const word = (b, c) => (b.kind === 'root' ? rootMark(c.w, b.rt[0]) : affixHtml(c.w, b.cs[0].w));
+  const dockBtn = (label, fn) => { const d = h('div', 'dock'); d.append(tapLabel('btn primary', label, () => go(fn), { haptic: controlHaptic(S.settings.haptics) })); stage.append(d); };
 
+  function startBlock() {
+    const b = blocks[bi];
+    qi = 0; blockMiss = new Set(); retried = new Set();
+    studied = b.cs.some((c) => !isLearned(c));
+    if (studied) study(); else ask();
+  }
+  // a group with words not learned yet: look at all of it first
+  function study() {
+    const b = blocks[bi];
+    stage.replaceChildren();
+    stage.append(h('div', 'prompt', `<span class="kind">${head(b)}・先看一遍</span>${b.kind === 'root' ? `<p>字根 <b class="en">${esc(b.rt[0])}</b> 是「${esc(b.rt[1])}」</p>` : ''}<p class="small muted">這組有還沒學過的字，先看過、聽過再考。</p>`));
+    stage.append(h('div', null, groupTable(b)).firstChild);
+    dockBtn('開始考這組', ask);
+  }
   function ask() {
     if (done) return;
     const b = blocks[bi], q = b.qs[qi], card = S.cards[q.id];
     stage.replaceChildren();
     let prompt;
-    if (q.type === 'root') {
-      prompt = h('div', 'prompt', `<span class="kind">${head(b)}</span><div class="word">${rootMark(card.w, b.rt[0])}</div><p>字根 <b class="en">${esc(b.rt[0])}</b> 是什麼意思？</p>`);
-    } else {
-      prompt = h('div', 'prompt', `<span class="kind">${head(b)}・哪一個字是這個意思？</span>`);
-    }
-    stage.append(prompt);
-    if (q.type === 'pick') stage.append(h('div', 'card', sensesHtml(card)));
+    if (q.type === 'root') prompt = `<span class="kind">${head(b)}</span><div class="word">${rootMark(card.w, b.rt[0])}</div><p>字根 <b class="en">${esc(b.rt[0])}</b> 是什麼意思？</p>`;
+    else if (q.type === 'pick') prompt = `<span class="kind">${head(b)}・哪一個字是這個意思？</span><div class="mean">${esc(zhLabel(card))}</div>`;
+    else prompt = `<span class="kind">${head(b)}・這個字是什麼意思？</span><div class="word">${word(b, card)}</div>`;
+    stage.append(h('div', 'prompt', prompt));
+    if (q.type === 'mean' && S.settings.speak === 'before' && voice.has(q.id)) voice.playWord(q.id);
     const area = h('div', 'opts'); stage.append(area);
-    const t0 = performance.now();
     q.options.forEach((o, i) => {
       const right = q.type === 'root' ? o === q.answer : o === q.id;
-      const label = q.type === 'root' ? esc(o) : `<span class="en">${esc(S.cards[o].w)}</span>`;
-      const el = tapLabel('opt', `<span class="bub">${'ABCD'[i]}</span><span>${label}</span>`, () => answer(el, right, o, performance.now() - t0), { haptic: optionHaptic(S.settings.haptics, right) });
+      const label = q.type === 'root' ? esc(o) : q.type === 'pick' ? `<span class="en">${esc(S.cards[o].w)}</span>` : esc(zhLabel(S.cards[o]));
+      const el = tapLabel('opt', `<span class="bub">${'ABCD'[i]}</span><span>${label}</span>`, () => answer(el, right, o), { haptic: optionHaptic(S.settings.haptics, right) });
       if (right) el.dataset.right = '1';
       area.append(el);
     });
@@ -639,54 +686,65 @@ function runDrill(blocks) {
     function answer(el, ok, o) {
       if (area.dataset.done) return;
       area.dataset.done = '1'; answered++;
-      motion.bar(bar.firstChild, answered / Math.max(1, total));
       area.querySelectorAll('.opt').forEach((n) => n.classList.add(n.dataset.right ? 'right' : n === el ? 'wrong' : 'dim'));
       if (ok) { score++; combo++; if (combo >= 3) sfx.combo(combo); else sfx.correct(); motion.correct(stage, el); }
-      else { combo = 0; sfx.wrong(); misses.push(q.id); motion.wrong(stage, area.querySelector('.opt[data-right]')); }
+      else {
+        combo = 0; sfx.wrong(); motion.wrong(stage, area.querySelector('.opt[data-right]'));
+        if (q.type === 'root') rootMisses.push(b.rt);
+        else {
+          misses.push(q.id); blockMiss.add(q.id);
+          if (!retried.has(q.id)) {                     // once more a few questions later, the other way round
+            retried.add(q.id);
+            b.qs.splice(Math.min(qi + 3, b.qs.length), 0, question(card, b, S.cards, rng, q.type === 'pick' ? 'mean' : 'pick'));
+            total++;
+          }
+        }
+      }
+      motion.bar(bar.firstChild, answered / Math.max(1, total));
       cb.textContent = combo >= 2 ? `連對 ×${combo}` : ''; if (combo >= 2) motion.combo(cb);
-      if (q.type === 'pick' && voice.has(q.id)) voice.playWord(q.id);
+      if (q.type !== 'root' && voice.has(q.id)) voice.playWord(q.id);
       const fb = h('div', `fb${ok ? '' : ' bad'}`);
-      fb.append(h('div', 'fb-head', `<b>${ok ? '答對' : '答錯'}</b>`));
+      fb.append(h('div', 'fb-head', `<b>${ok ? '答對' : '答錯'}</b>${!ok && q.type !== 'root' ? '<span class="small">　等一下會再考一次</span>' : ''}`));
       if (q.type === 'root') fb.append(h('div', null, `字根 <b class="en">${esc(b.rt[0])}</b> 是「${esc(q.answer)}」`));
-      else if (!ok) { const other = S.cards[o]; fb.append(h('div', 'small', `你選的 <b class="en">${esc(other.w)}</b> 是 ${esc(meaningLabel(other))}`)); }
+      else {
+        fb.append(h('div', null, `<b class="en">${esc(card.w)}</b>　${esc(zhLabel(card))}`));
+        if (!ok) { const other = S.cards[o]; fb.append(h('div', 'small', `你選的 <b class="en">${esc(other.w)}</b> 是 ${esc(zhLabel(other))}`)); }
+      }
       stage.append(fb);
-      const dock = h('div', 'dock');
-      dock.append(tapLabel('btn primary', '下一題', () => go(nextQ), { haptic: controlHaptic(S.settings.haptics) }));
-      stage.append(dock);
+      dockBtn('下一題', nextQ);
     }
   }
   function nextQ() {
     qi++;
     if (qi < blocks[bi].qs.length) return ask();
-    compare();
+    if (!studied || blockMiss.size) compare(); else nextBlock();
   }
-  // after a group: all its learned words side by side, the root or the affixes in bold
+  function nextBlock() { if (bi === blocks.length - 1) end(); else { bi++; startBlock(); } }
+  // after a group: all its words side by side, the root or the affixes in bold, the missed ones marked
   function compare() {
     const b = blocks[bi];
     stage.replaceChildren();
     stage.append(h('div', 'prompt', `<span class="kind">${head(b)}・整組對照</span>${b.kind === 'root' ? `<p>字根 <b class="en">${esc(b.rt[0])}</b> 是「${esc(b.rt[1])}」</p>` : ''}`));
-    const base = b.cs[0].w;
-    const rows = b.cs.map((c) => `<div class="fam-row" data-fam="${c.id}"><span class="en">${b.kind === 'root' ? rootMark(c.w, b.rt[0]) : affixHtml(c.w, base)}</span><span>${c.senses.map((s) => `<span class="pos">${esc(s.pos)}</span> ${esc(s.zh.join('；'))}`).join('　')}</span></div>`).join('');
-    stage.append(h('div', null, `<div class="family"><div class="small muted">點字可以聽發音</div>${rows}</div>`).firstChild);
-    const dock = h('div', 'dock');
-    const last = bi === blocks.length - 1;
-    dock.append(tapLabel('btn primary', last ? '看結果' : '下一組', () => go(() => { if (last) end(); else { bi++; qi = 0; ask(); } }), { haptic: controlHaptic(S.settings.haptics) }));
-    stage.append(dock);
+    stage.append(h('div', null, groupTable(b, blockMiss)).firstChild);
+    dockBtn(bi === blocks.length - 1 ? '看結果' : '下一組', nextBlock);
   }
   function end() {
     if (done) return; done = true; voice.stop(); keepAwake(false); S.inSession = false;
     sfx.finish();
     const e = h('div', 'end');
-    e.innerHTML = `<p class="kind">同字根・同家族練習</p><div class="score">0</div><p class="muted">${total} 題答對 ${score} 題</p>`;
+    e.innerHTML = `<p class="kind">同字根・同家族練習</p><div class="score">0</div><p class="muted">${answered} 題答對 ${score} 題</p>`;
     const uniq = [...new Set(misses)];
-    if (uniq.length) e.append(h('div', 'card', `<b>答錯的字</b>${uniq.map((id) => `<div class="list-row"><span class="en">${esc(S.cards[id].w)}</span><span class="small">${esc(meaningLabel(S.cards[id]))}</span></div>`).join('')}`));
-    const again = h('button', 'btn ghost', '再練一輪'); again.addEventListener('click', () => { sfx.unlock(); runDrill(buildDrill(S.cards, isLearned, rng)); });
+    const roots = [...new Map(rootMisses.map((rt) => [rt.join('|'), rt])).values()];
+    if (uniq.length || roots.length) {
+      e.append(h('div', 'card', `<b>答錯的</b>${roots.map((rt) => `<div class="list-row"><span>字根 <b class="en">${esc(rt[0])}</b></span><span class="small">${esc(rt[1])}</span></div>`).join('')}${uniq.map((id) => `<div class="list-row"><span class="en">${esc(S.cards[id].w)}</span><span class="small">${esc(zhLabel(S.cards[id]))}</span></div>`).join('')}`));
+    }
+    const more = h('button', 'btn ghost', blocks.length === 1 ? '再練這組' : '再練一輪'); more.addEventListener('click', () => { sfx.unlock(); const nb = again(); runDrill(nb, again); });
     const b = h('button', 'btn primary', '回首頁'); b.addEventListener('click', () => { location.hash = ''; route(); });
-    e.append(again, b); stage.replaceChildren(e); topBar.remove();
+    e.append(more, b); stage.replaceChildren(e); topBar.remove();
     motion.finish(e, e.querySelector('.score'), score);
   }
   if (!blocks.length) return end();
-  ask();
+  startBlock();
 }
 
 /* ---------- settings ---------- */
@@ -794,19 +852,26 @@ function statsView() {
   const c5 = h('section', 'card'); c5.append(h('h3', null, '分類進度'));
   c5.append(h('p', 'small muted', '新字照單字的規律出，不照課數：同一家族的字一起學；同字根的字至少隔 3 天學、同一類的字一天最多學一個，免得搞混。點開看每一組，粗體是學過的字。'));
   const words = (cs, mark) => cs.map((c) => (isLearned(c) ? `<b class="en">${mark ? mark(c) : esc(c.w)}</b>` : `<span class="en muted">${esc(c.w)}</span>`)).join('・');
-  const block = (title, note, groups, mark) => {
+  const dg = drillGroups(S.cards, () => true);
+  const drillable = new Map([...dg.roots, ...dg.fams].map((g) => [g.key, g]));
+  const block = (title, note, groups, mark, keyOf) => {
     const all = [...new Set(groups.flatMap((g) => g.cs))], l = all.filter(isLearned).length;
     const d = h('details', 'groups');
     d.append(h('summary', null, `<span>${title}<span class="small muted">　${groups.length} 組</span></span><span class="num small">${l}/${all.length}</span>`));
     d.append(h('p', 'small muted', note));
     const list = h('div', 'list');
-    groups.forEach((g) => list.append(h('div', 'list-row', `<span>${g.label ? `<span class="small muted">${g.label}</span>　` : ''}${words(g.cs, mark)}</span><span class="num small">${g.cs.filter(isLearned).length}/${g.cs.length}</span>`)));
+    groups.forEach((g) => {
+      const r = h('div', 'list-row', `<span>${g.label ? `<span class="small muted">${g.label}</span>　` : ''}${words(g.cs, mark)}</span><span class="num small">${g.cs.filter(isLearned).length}/${g.cs.length}</span>`);
+      const dk = keyOf && drillable.get(keyOf(g));      // practise this group alone (by meaning)
+      if (dk) { r.classList.add('has-go'); r.append(tapLabel('btn ghost small drill-go', '練', () => startDrill(dk), { haptic: controlHaptic(S.settings.haptics) })); }
+      list.append(r);
+    });
     d.append(list);
     return d;
   };
   const pg = patternGroups(S.cards);
-  c5.append(block('同一家族', '同一個字加上字首字尾變出來的（succeed、success），記住一個，其他的容易聯想，所以一起學。', pg.fams));
-  c5.append(block('同字根', '字根相同、字首不同（export、import），長得像容易混，所以至少隔 3 天學；學新字時會列出你學過的同字根字。只列查證過真的同源、而且看得出字根的字。', pg.roots, (c) => rootMark(c.w, c.rt[0])));
+  c5.append(block('同一家族', '同一個字加上字首字尾變出來的（succeed、success），記住一個，其他的容易聯想，所以一起學。有「練」的組可以直接練意思。', pg.fams, null, (g) => 'f:' + g.cs[0].g));
+  c5.append(block('同字根', '字根相同、字首不同（export、import），長得像容易混，所以至少隔 3 天學；學新字時會列出你學過的同字根字。只列查證過真的同源、而且看得出字根的字。', pg.roots, (c) => rootMark(c.w, c.rt[0]), (g) => 'r:' + g.cs[0].rt.join('|')));
   c5.append(block('同一類', '同一類的字（各種情緒、職業）一起學容易互相干擾，所以一天最多學一個。', pg.cats));
   const other = pg.other;
   c5.append(h('p', 'small muted', `另外 ${other} 個字找不到可靠的規律，打散出現。`));

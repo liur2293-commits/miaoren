@@ -60,7 +60,7 @@ export function patternGroups(cards) {
   return { fams, roots, cats, other };
 }
 
-/* ---------- group drill: words of one root or one family practised together, learned words only ---------- */
+/* ---------- group drill: the words of one root or one family, asked by meaning only ---------- */
 
 function shuffle(arr, rng) {
   const a = arr.slice();
@@ -70,37 +70,98 @@ function shuffle(arr, rng) {
 const items = (z) => z.split('、');
 /** Two root meanings that share an item ("看", "拿") cannot both be choices. */
 export const sameMeaning = (a, b) => items(a).some((x) => items(b).includes(x));
-/** b would also be a right answer for a's meaning: a shared part of speech with a shared Chinese meaning. */
-export function clash(a, b) {
-  for (const s of a.senses) for (const t of b.senses) {
-    const p = t.pos.split(' ');
-    if (s.pos.split(' ').some((x) => p.includes(x)) && s.zh.some((z) => t.zh.includes(z))) return true;
-  }
-  return false;
-}
 
+// the Chinese meanings of a card as short items, notes in brackets dropped and a final 的/地 cut: 小心的 -> 小心
+const zhItems = (c) => [...new Set(c.senses.flatMap((s) => s.zh).flatMap((z) => z.replace(/[（(][^）)]*[）)]/g, '').split(/[、，,；;／/]/))
+  .map((z) => z.trim()).filter(Boolean).map((z) => (z.length > 1 ? z.replace(/[的地]$/, '') : z)))];
 /**
- * Groups with at least two learned words: shared roots first ({kind:'root', rt, cs}), then word families ({kind:'fam', cs}).
- * Words not yet learned stay out: they are learned at least 3 days apart on purpose, and an unknown look-alike as a
- * choice could be ruled out without knowing either word.
+ * Two words share a meaning, whatever their parts of speech (care 小心 / careful 小心的, notice 注意 / note 注意到): either
+ * would be a right answer, so one is never a wrong choice for the other.
  */
-export function drillGroups(cards, isLearned) {
+export function meaningOverlap(a, b) {
+  const A = zhItems(a), B = zhItems(b);
+  return A.some((x) => B.some((y) => x === y || (x.length >= 2 && y.includes(x)) || (y.length >= 2 && x.includes(y))));
+}
+const mainPos = (c) => c.senses[0].pos.split(' ')[0];
+const NEG = ['un', 'in', 'im', 'il', 'ir', 'dis', 'non', 'mis'];
+const common = (x, y) => { let i = 0; while (i < x.length && i < y.length && x[i] === y[i]) i++; return i; };
+// careless / careful, unable / able, illegal / legal: one word says the opposite of the other
+function negates(a, b) {
+  if (/less/.test(a.w) !== /less/.test(b.w)) return true;
+  const neg = (x, y) => NEG.some((p) => x.startsWith(p) && !y.startsWith(p) && common(x.slice(p.length), y) >= Math.min(4, y.length));
+  return neg(a.w, b.w) || neg(b.w, a.w);
+}
+/**
+ * Whether two words have different meanings, for the drill. Their Chinese must not overlap. Inside one word family that
+ * is not enough, because the Chinese of a derived word is often worded differently (accurate 精確的 / accuracy 正確性)
+ * while only the part of speech differs, so two words of a family differ only when they have the same part of speech
+ * (employer 僱主 / employee 員工, sensible / sensitive) or one negates the other (careful / careless).
+ */
+export function differ(a, b) {
+  if (meaningOverlap(a, b)) return false;
+  if (a.g == null || a.g !== b.g) return true;
+  return mainPos(a) === mainPos(b) || negates(a, b);
+}
+/** The Chinese meanings without parts of speech (the exam does not test them). */
+export const zhLabel = (c) => [...new Set(c.senses.flatMap((s) => s.zh))].join('；');
+
+/** Words of a group that do not differ in meaning, together: [succeed, success, successful] differ only in part of speech. */
+export function meaningClusters(cs) {
+  const par = cs.map((_, i) => i);
+  const find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) if (!differ(cs[i], cs[j])) par[find(j)] = find(i);
+  const m = new Map();
+  cs.forEach((c, i) => { const k = find(i); if (!m.has(k)) m.set(k, []); m.get(k).push(c); });
+  return [...m.values()];
+}
+
+const byFirst = (a, b) => a.cs[0].w.localeCompare(b.cs[0].w);
+/**
+ * Groups worth drilling: at least two words in scope with different meanings. A family whose words differ only in part
+ * of speech (succeed, success, successful; accurate, accuracy) has nothing to ask. inScope(c) is true for every word, or only for learned ones.
+ */
+export function drillGroups(cards, inScope) {
+  const ok = (cs) => cs.length >= 2 && meaningClusters(cs).length >= 2;
   const roots = [];
-  for (const cs of rootIndex(cards).values()) { const l = cs.filter(isLearned); if (l.length >= 2) roots.push({ kind: 'root', rt: cs[0].rt, cs: l }); }
+  for (const cs of rootIndex(cards).values()) {
+    const l = cs.filter(inScope);
+    if (ok(l)) roots.push({ kind: 'root', key: 'r:' + rootKey(cs[0]), rt: cs[0].rt, cs: l });
+  }
   const byFam = new Map();
-  for (const c of cards) if (c.fam && c.fam.length && isLearned(c)) { if (!byFam.has(c.g)) byFam.set(c.g, []); byFam.get(c.g).push(c); }
-  const fams = [...byFam.values()].filter((cs) => cs.length >= 2).map((cs) => ({ kind: 'fam', cs: cs.sort((a, b) => (a.gi || 0) - (b.gi || 0)) }));
-  return { roots, fams };
+  for (const c of cards) if (c.fam && c.fam.length && inScope(c)) { if (!byFam.has(c.g)) byFam.set(c.g, []); byFam.get(c.g).push(c); }
+  const fams = [...byFam.entries()].map(([g, cs]) => ({ kind: 'fam', key: 'f:' + g, cs: cs.sort((a, b) => (a.gi || 0) - (b.gi || 0)) }))
+    .filter((g) => ok(g.cs));
+  return { roots: roots.sort((a, b) => a.rt[0].localeCompare(b.rt[0]) || byFirst(a, b)), fams: fams.sort(byFirst) };
 }
 
 /**
- * The questions of one group.
- * root groups: what the root means (four root meanings, none sharing a meaning with another).
- * every group: "which word means this" for all but one of its words, picked at random, the choices being words of the same
- * group: at least one word is always left unasked (at most three are asked), so the last question cannot be answered
+ * Three wrong choices for t: words of its group first (telling them apart is the point), then its look-alikes, then words
+ * of the same part of speech, as in the exam, where the four choices always share one (official papers 111-115).
+ * Each differs in meaning from t and from the other choices.
+ */
+function wrongChoices(t, g, cards, rng) {
+  const out = [];
+  const add = (c) => {
+    if (out.length < 3 && c && c.id !== t.id && !out.includes(c) && differ(t, c) && out.every((o) => differ(o, c))) out.push(c);
+  };
+  shuffle(g.cs, rng).forEach(add);
+  shuffle((t.conf || []).map((id) => cards[id]), rng).forEach(add);
+  const pos = mainPos(t);
+  for (let k = 0; out.length < 3 && k < 500; k++) { const c = cards[Math.floor(rng() * cards.length)]; if (c && mainPos(c) === pos) add(c); }
+  return out;
+}
+
+/** One question about word t: 'pick' shows the meaning and offers words, 'mean' shows the word and offers meanings. */
+export function question(t, g, cards, rng, type) {
+  return { type, id: t.id, options: shuffle([t, ...wrongChoices(t, g, cards, rng)], rng).map((c) => c.id) };
+}
+
+/**
+ * The questions of one group: root groups start with what the root means; then every word once, in random order,
+ * alternately asked both ways. The other choices come from outside the group too, so the last word cannot be found
  * by elimination.
  */
-export function groupQuestions(g, rootMeanings, rng) {
+export function groupQuestions(g, cards, rootMeanings, rng) {
   const qs = [];
   if (g.kind === 'root') {
     const c = shuffle(g.cs, rng)[0];
@@ -111,23 +172,22 @@ export function groupQuestions(g, rootMeanings, rng) {
     }
     if (wrong.length === 3) qs.push({ type: 'root', id: c.id, answer: g.rt[1], options: shuffle([g.rt[1], ...wrong], rng) });
   }
-  for (const t of shuffle(g.cs, rng).slice(0, Math.min(g.cs.length - 1, 3))) {
-    const others = shuffle(g.cs.filter((c) => c.id !== t.id && !clash(t, c) && !clash(c, t)), rng).slice(0, 3);
-    if (others.length) qs.push({ type: 'pick', id: t.id, options: shuffle([t, ...others], rng).map((c) => c.id) });
-  }
+  const first = rng() < 0.5 ? 'pick' : 'mean';
+  shuffle(g.cs, rng).forEach((t, i) => qs.push(question(t, g, cards, rng, i % 2 ? (first === 'pick' ? 'mean' : 'pick') : first)));
   return qs;
 }
 
-/** One round: groups in random order, roots before families, until about `want` questions. */
-export function buildDrill(cards, isLearned, rng, want = 15) {
-  const { roots, fams } = drillGroups(cards, isLearned);
+/** One round: random groups, two root groups to one family, until about `want` questions. `only`: that group alone. */
+export function buildDrill(cards, inScope, rng, { want = 20, only = null } = {}) {
   const meanings = [...new Set(cards.filter((c) => c.rt).map((c) => c.rt[1]))];
-  const blocks = [];
+  const make = (g) => ({ ...g, qs: groupQuestions(g, cards, meanings, rng) });
+  if (only) return [make(only)];
+  const { roots, fams } = drillGroups(cards, inScope);
+  const r = shuffle(roots, rng), f = shuffle(fams, rng), blocks = [];
   let n = 0;
-  for (const g of [...shuffle(roots, rng), ...shuffle(fams, rng)]) {
-    if (n >= want) break;
-    const qs = groupQuestions(g, meanings, rng);
-    if (qs.length) { blocks.push({ ...g, qs }); n += qs.length; }
+  while (n < want && (r.length || f.length)) {
+    const b = make(r.length && (blocks.length % 3 !== 2 || !f.length) ? r.shift() : f.shift());
+    blocks.push(b); n += b.qs.length;
   }
   return blocks;
 }
