@@ -209,7 +209,7 @@ details.groups .list-row .en b { color: var(--mark); }
 .blank.ok { border-color: var(--ok); color: var(--ok); }
 .blank.bad { border-color: var(--mark); color: var(--mark); }
 .r-q { display: flex; flex-direction: column; gap: 8px; }
-.r-stem { font-weight: 600; line-height: 1.5; }
+.r-stem { font-weight: 600; line-height: 1.5; white-space: pre-line; }
 .reading .opt { min-height: 48px; }
 .opt.sel { border-color: var(--ink); background: var(--paper); }
 .opt.sel .bub { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
