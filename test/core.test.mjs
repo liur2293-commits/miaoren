@@ -9,6 +9,7 @@ import { encryptBundle, decryptBundle } from '../js/crypto.js';
 import { createStore } from '../js/store.js';
 import { createSession } from '../js/session.js';
 import { variants, nextVariant, sentKey } from '../js/sent.js';
+import { readingStatus, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from '../js/reading.js';
 
 const POS = ['n.', 'v.', 'adj.', 'adv.'];
 function makeCards(n) {
@@ -511,4 +512,51 @@ test('drill: groups with two or more meanings, every word asked, wrong choices o
   const one = buildDrill(cards, all, Math.random, { only: A.fams[0] });
   assert.equal(one.length, 1);
   assert.equal(one[0].qs.length, 2);
+});
+
+// ---------- reading tests ----------
+const RT = {
+  id: 'r01', unlock: 100, marks: [['attended', 3], ['rapid', 5], ["teacher's", 7]],
+  parts: [
+    { kind: 'cloze', body: [{ p: 'People [[1]] the show & left [[2]].' }], qs: [{ opts: ['a', 'b', 'c', 'd'], ans: 2, why: 'x' }, { opts: ['a', 'b', 'c', 'd'], ans: 0, why: 'x' }] },
+    { kind: 'reading', body: [{ table: { head: ['Day', 'Hours'], rows: [['Mon.', '9:00']] } }], qs: [{ q: 'Which?', opts: ['a', 'b', 'c', 'd'], ans: 1, why: 'x', fixed: true }] },
+  ],
+};
+test('a reading test opens at its learned-word count', () => {
+  const tests = [{ id: 'r01', unlock: 100 }, { id: 'r02', unlock: 200 }];
+  assert.deepEqual(readingStatus(tests, 99).open.length, 0);
+  assert.equal(readingStatus(tests, 99).need, 1);
+  assert.equal(readingStatus(tests, 100).open.length, 1);
+  assert.equal(readingStatus(tests, 150).next.id, 'r02');
+  assert.equal(readingStatus(tests, 250).next, null);
+});
+test('reading questions are numbered across parts and scored', () => {
+  const qs = questions(RT);
+  assert.deepEqual(qs.map((q) => [q.n, q.pi]), [[1, 0], [2, 0], [3, 1]]);
+  assert.deepEqual(scoreTest(RT, [2, 1, 1]), { right: 2, total: 3, wrong: [2] });
+  assert.deepEqual(scoreTest(RT, [null, null, null]).right, 0);
+});
+test('option order is a shuffle, except fixed questions', () => {
+  const rng = seeded(7);
+  for (let k = 0; k < 20; k++) assert.deepEqual([...optionOrder(RT.parts[0].qs[0], rng)].sort(), [0, 1, 2, 3]);
+  const seen = new Set(Array.from({ length: 30 }, () => optionOrder(RT.parts[0].qs[0], rng).join('')));
+  assert.ok(seen.size > 3);
+  assert.deepEqual(optionOrder(RT.parts[1].qs[0], rng), [0, 1, 2, 3]);
+});
+test('markText escapes, draws blanks and underlines only learned list words', () => {
+  const learned = (id) => id === 3 || id === 7;
+  assert.equal(markText('People [[1]] the show & left.'), 'People <span class="blank">1</span> the show &amp; left.');
+  const html = markText('Attended a rapid class at the teacher’s home.', { marks: RT.marks, isLearnedId: learned });
+  assert.match(html, /<b class="lw" data-id="3">Attended<\/b>/);
+  assert.match(html, /<b class="lw" data-id="7">teacher’s<\/b>/);
+  assert.doesNotMatch(html, /data-id="5"/);
+  assert.equal(markText('[[2]]', { blank: (n) => `<i>${n}</i>` }), '<i>2</i>');
+  assert.deepEqual(wordsUsed(RT, learned), { ids: [3, 5, 7], learned: [3, 7] });
+});
+test('reading blocks render tables and lists', () => {
+  const id = (x) => x;
+  assert.equal(blockHtml({ table: { head: ['A'], rows: [['b', 'c']] } }, id), '<div class="r-table"><table><thead><tr><th>A</th></tr></thead><tbody><tr><td>b</td><td>c</td></tr></tbody></table></div>');
+  assert.equal(blockHtml({ ul: ['x', 'y'] }, id), '<ul><li>x</li><li>y</li></ul>');
+  assert.equal(blockHtml({ chat: [['Amy', 'Hi']] }, id), '<div class="r-chat"><p><b>Amy:</b> Hi</p></div>');
+  assert.equal(clock(65), '1:05');
 });

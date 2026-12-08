@@ -1,5 +1,5 @@
 // Pick the four answer choices. Never offer a word whose Chinese meaning overlaps the answer's (no question with two right answers).
-import { variants } from './sent.js?v=mxew8m82';
+import { variants } from './sent.js?v=mxewugzl';
 export const MATURE_DAYS = 21;
 
 export function meaningLabel(card) {

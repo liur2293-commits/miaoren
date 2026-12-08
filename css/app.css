@@ -187,3 +187,34 @@ details.groups .list-row .en b { color: var(--mark); }
 @keyframes saying { 30% { background-color: var(--mark-soft); } }
 @keyframes saying-word { 35% { transform: scale(1.06); color: var(--mark); } }
 .idk { align-self: center; padding: 6px 26px; color: var(--muted); }
+
+/* reading tests */
+.reading .r-part { display: flex; flex-direction: column; gap: 12px; }
+.reading .r-part h3 { margin: 10px 0 0; font-size: 1.05rem; }
+.reading .end { flex: none; }
+.reading .dock { position: static; margin-top: 8px; }
+.r-passage { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; font-size: 1.05rem; line-height: 1.7; overflow-wrap: anywhere; }
+.r-passage p { margin: 0 0 .75em; }
+.r-passage > :last-child, .r-passage p:last-child { margin-bottom: 0; }
+.r-passage h4 { margin: 0 0 .5em; font-size: 1.05rem; }
+.r-passage ul { margin: 0 0 .75em; padding-left: 1.2em; }
+.r-passage li { margin-bottom: .35em; }
+.r-table { overflow-x: auto; margin: 0 0 .75em; }
+.r-table table { border-collapse: collapse; width: 100%; font-size: .88rem; line-height: 1.4; }
+.r-table th, .r-table td { border: 1px solid var(--line); padding: 5px 6px; text-align: center; }
+.r-table th { background: var(--paper); }
+.r-chat p { margin: 0 0 .45em; }
+.blank { display: inline-block; min-width: 2.6em; padding: 0 6px; border-bottom: 2px solid var(--ink); text-align: center; font: 700 .9rem var(--f-num); }
+.blank.ok, .blank.bad { font-family: var(--f-en); font-size: 1rem; }
+.blank.ok { border-color: var(--ok); color: var(--ok); }
+.blank.bad { border-color: var(--mark); color: var(--mark); }
+.r-q { display: flex; flex-direction: column; gap: 8px; }
+.r-stem { font-weight: 600; line-height: 1.5; }
+.reading .opt { min-height: 48px; }
+.opt.sel { border-color: var(--ink); background: var(--paper); }
+.opt.sel .bub { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+.lw { font-weight: inherit; text-decoration: underline; text-decoration-color: var(--ok); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+.why { margin: 0; padding: 8px 12px; border-left: 3px solid var(--line); }
+.r-count { text-align: center; }
+.end-actions { display: flex; flex-direction: column; gap: 8px; }
+.list-row.locked { opacity: .55; }

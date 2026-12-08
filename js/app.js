@@ -1,17 +1,18 @@
-import { createStore } from './store.js?v=mxew8m82';
-import { decryptBundle } from './crypto.js?v=mxew8m82';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxew8m82';
-import { createSession } from './session.js?v=mxew8m82';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxew8m82';
-import { sfx } from './sfx.js?v=mxew8m82';
-import { voice } from './audio.js?v=mxew8m82';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxew8m82';
-import { meaningLabel, pickOptions } from './options.js?v=mxew8m82';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxew8m82';
-import { motion } from './motion.js?v=mxew8m82';
-import { playIntro } from './intro.js?v=mxew8m82';
-import { variants, sentKey } from './sent.js?v=mxew8m82';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxew8m82';
+import { createStore } from './store.js?v=mxewugzl';
+import { decryptBundle } from './crypto.js?v=mxewugzl';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxewugzl';
+import { createSession } from './session.js?v=mxewugzl';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxewugzl';
+import { sfx } from './sfx.js?v=mxewugzl';
+import { voice } from './audio.js?v=mxewugzl';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxewugzl';
+import { meaningLabel, pickOptions } from './options.js?v=mxewugzl';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxewugzl';
+import { motion } from './motion.js?v=mxewugzl';
+import { playIntro } from './intro.js?v=mxewugzl';
+import { variants, sentKey } from './sent.js?v=mxewugzl';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxewugzl';
+import { readingStatus, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxewugzl';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -124,7 +125,7 @@ async function boot() {
 }
 
 function start(data) {
-  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {};
+  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {}; S.reading = data.reading || [];
   voice.setMap(S.audioMap, './');
   route();
 }
@@ -136,6 +137,7 @@ function route() {
   if (v === 'backup') return screen(backupView());
   if (v === 'mix') return screen(mixView());
   if (v === 'drill') return screen(drillView());
+  if (v === 'reading') return screen(readingView());
   return screen(homeView());
 }
 window.addEventListener('hashchange', () => { if (S.cards.length && !S.inSession) route(); });
@@ -220,6 +222,10 @@ function homeView() {
   if (learned >= 8) card.append(tapLabel('btn ghost', '60 秒速度挑戰', () => { sfx.unlock(); runSprint(); }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '全部混考', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '同字根・同家族練習', () => { location.hash = '#drill'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  if (S.reading.length) {
+    const fresh = readingStatus(S.reading, learned).open.filter((t) => !readingDone(t)).length;
+    card.append(tapLabel('btn ghost', `閱讀成果測驗${fresh ? ` <span class="pill mark">${fresh} 份新解鎖</span>` : ''}`, () => { location.hash = '#reading'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  }
   frag.append(card);
 
   const prog = h('section', 'card');
@@ -228,6 +234,8 @@ function homeView() {
   prog.innerHTML = `<div class="top"><b>已學 <span class="num">${learned}</span> / <span class="num">${S.cards.length}</span></b><span class="small muted">離統測 <span class="num">${examLeft}</span> 天</span></div>`
     + `<div class="progress"><i style="width:${(learned / Math.max(1, S.cards.length)) * 100}%"></i></div>`
     + `<p class="small muted">${finish ? `照每天 ${S.settings.newPerDay} 個新字，預計 ${fmtDate(finish)} 學完全部新字。` : '新字全部學完了，現在專心複習與加速。'}</p>`;
+  const rs = S.reading.length ? readingStatus(S.reading, learned) : null;
+  if (rs && rs.next) prog.append(h('p', 'small muted', `再學 <span class="num">${rs.need}</span> 個字，解鎖第 ${S.reading.indexOf(rs.next) + 1} 份閱讀成果測驗。`));
   frag.append(prog);
 
   const nav = h('nav', 'nav');
@@ -748,6 +756,159 @@ function runDrill(blocks, again) {
   }
   if (!blocks.length) return end();
   startBlock();
+}
+
+/* ---------- reading tests: a 統測-style mock test opens every 100 learned words (practice only, does not change the schedule) ---------- */
+const readingDone = (t) => !!(S.meta.reading && S.meta.reading[t.id]);
+const PART_NAME = { cloze: '綜合測驗', reading: '閱讀測驗' };
+
+function readingView() {
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '閱讀成果測驗')); wrap.append(top);
+  const learned = learnedCount();
+  const st = readingStatus(S.reading, learned);
+  const c1 = h('section', 'card');
+  c1.append(h('p', null, '每學會 100 個字，就開一份模擬閱讀測驗：看看學過的字放進文章裡，你讀不讀得懂。做完會把文章裡你在秒認學過的字畫出來。'));
+  c1.append(h('p', 'small muted', '<span class="pill mark">模擬題・非官方</span>　題型照統測的綜合測驗和閱讀測驗：1 篇克漏字（4 題）＋2 篇閱讀（6 題），約 12 分鐘。文章和題目由 AI 撰寫，人物與情境是虛構的。不會改變複習排程。'));
+  const why = h('details', 'groups');
+  why.append(h('summary', null, '<span>難度怎麼對標、有什麼限制</span>'));
+  why.append(h('div', 'small', '<p>依據：111–115 年統測英文試題（技專校院入學測驗中心公布）和 111–114 年第一次聯合模擬考。兩者的綜合測驗每篇約 135–200 字、4–5 題；閱讀測驗每篇約 70–360 字（不算圖表）、2–5 題，題型以細節和圖表題最多，其次是主旨、字義、推論和排序。這裡每份的篇幅和題型照這個範圍出，題數大約是正式考卷這兩大題的一半。</p>'
+    + '<p>限制：題文盡量用你已經學過的字，所以單字難度通常比正式考卷低，分數不能直接換算成統測分數。正式考卷還有字彙題、對話題和非選擇題，這裡沒有。題目經過逐題檢查只有一個正確答案，但仍可能有疏漏，覺得有問題可以回報。</p>'));
+  c1.append(why);
+  wrap.append(c1);
+  const c2 = h('section', 'card');
+  c2.append(h('div', 'top', `<b>已學 <span class="num">${learned}</span> 字</b><span class="small muted">${st.open.length} / ${S.reading.length} 份已解鎖</span>`));
+  const list = h('div', 'list');
+  S.reading.forEach((t, k) => {
+    const rec = (S.meta.reading || {})[t.id];
+    const nq = questions(t).length;
+    const label = `<span><b>第 ${k + 1} 份</b>　<span class="small muted">${esc(t.topics || '')}</span></span>`;
+    if (learned < t.unlock) {
+      list.append(h('div', 'list-row locked', `${label}<span class="small muted">學會 ${t.unlock} 字解鎖</span>`));
+    } else {
+      list.append(tapLabel('list-row pick-group', `${label}<span class="small num">${rec ? `最佳 ${rec.best}/${nq} ›` : '<span class="pill mark">開始</span>'}</span>`, () => runReading(t), { haptic: controlHaptic(S.settings.haptics), once: false }));
+    }
+  });
+  c2.append(list);
+  if (st.next) c2.append(h('p', 'small muted', `再學 ${st.need} 個字解鎖下一份。`));
+  else if (learned < S.cards.length) c2.append(h('p', 'small muted', `目前做好 ${S.reading.length} 份（到 ${S.reading.at(-1).unlock} 字），後面的會陸續加上。`));
+  wrap.append(c2);
+  return wrap;
+}
+
+function runReading(test) {
+  S.inSession = true; keepAwake(true);
+  const qs = questions(test);
+  const orders = qs.map((q) => optionOrder(q));
+  const picks = qs.map(() => null);
+  const t0 = Date.now();
+  let done = false;
+  const wrap = h('div', 'session reading');
+  const topBar = h('div', 's-top');
+  const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', '離開測驗');
+  const mid = h('div', 'small', '<span class="pill mark">模擬題・非官方</span>');
+  const clk = h('div', 'num small muted', '0:00');
+  topBar.append(close, mid, clk);
+  const stage = h('div', 'stage');
+  wrap.append(topBar, stage); screen(wrap);
+  const timer = setInterval(() => { clk.textContent = clock((Date.now() - t0) / 1000); }, 1000);
+  const leave = () => { clearInterval(timer); S.inSession = false; keepAwake(false); voice.stop(); location.hash = '#reading'; route(); };
+  close.addEventListener('click', () => {
+    if (!done && picks.some((x) => x != null) && !confirm('離開的話，這次的作答不會留下。確定離開？')) return;
+    leave();
+  });
+
+  const k = S.reading.indexOf(test) + 1;
+  stage.append(h('div', 'prompt', `<span class="kind">閱讀成果測驗・第 ${k} 份</span><p class="small muted">共 ${qs.length} 題，建議 12 分鐘內做完。不懂的字先猜，做完會有解析。</p>`));
+  const optEls = [];
+  test.parts.forEach((part, pi) => {
+    const sec = h('section', 'r-part');
+    const first = qs.find((q) => q.pi === pi).n, last = first + part.qs.length - 1;
+    sec.append(h('h3', null, `${PART_NAME[part.kind]}<span class="small muted">　第 ${first}–${last} 題</span>`));
+    if (part.lead) sec.append(h('p', 'small muted', esc(part.lead)));
+    sec.append(h('div', 'r-passage en', part.body.map((b) => blockHtml(b, (x) => markText(x))).join('')));
+    qs.filter((q) => q.pi === pi).forEach((q) => {
+      const box = h('div', 'r-q');
+      box.append(h('div', 'r-stem en', `<span class="num">${q.n}.</span> ${q.q ? markText(q.q) : '<span class="muted">選出最適合填入空格的答案</span>'}`));
+      const opts = h('div', 'opts');
+      optEls[q.n - 1] = orders[q.n - 1].map((oi, j) => {
+        const el = tapLabel(`opt${part.kind === 'cloze' ? ' en-opt' : ' en'}`, `<span class="bub">${'ABCD'[j]}</span><span>${markText(q.opts[oi])}</span>`, () => {
+          if (done) return;
+          picks[q.n - 1] = oi; sfx.tap();
+          optEls[q.n - 1].forEach((e) => e.classList.toggle('sel', e === el));
+          count.textContent = `已作答 ${picks.filter((x) => x != null).length} / ${qs.length}`;
+        }, { haptic: controlHaptic(S.settings.haptics), once: false });
+        opts.append(el);
+        return el;
+      });
+      box.append(opts);
+      sec.append(box);
+    });
+    stage.append(sec);
+  });
+  const dock = h('div', 'dock');
+  const count = h('div', 'small muted r-count', `已作答 0 / ${qs.length}`);
+  dock.append(count, tapLabel('btn primary', '交卷', () => {
+    if (done) return;
+    const left = picks.filter((x) => x == null).length;
+    if (left && !confirm(`還有 ${left} 題沒作答，確定交卷？`)) return;
+    done = true; clearInterval(timer);
+    result();
+  }, { haptic: controlHaptic(S.settings.haptics), once: false }));
+  stage.append(dock);
+
+  function result() {
+    const sec = Math.round((Date.now() - t0) / 1000);
+    const sc = scoreTest(test, picks);
+    const prev = (S.meta.reading || {})[test.id];
+    S.meta.reading = S.meta.reading || {};
+    S.meta.reading[test.id] = { best: Math.max(sc.right, prev ? prev.best : 0), last: sc.right, n: (prev ? prev.n : 0) + 1, sec, at: new Date().toISOString() };
+    saveMeta();
+    keepAwake(false); S.inSession = false;
+    sfx.finish();
+    const isL = (id) => isLearned(S.cards[id]);
+    const used = wordsUsed(test, isL);
+    const mt = (x, blank) => markText(x, { marks: test.marks, isLearnedId: isL, blank });
+    stage.replaceChildren();
+    const e = h('div', 'end');
+    e.innerHTML = `<p class="kind">閱讀成果測驗・第 ${k} 份</p><div class="score">0</div><p class="muted">${sc.total} 題答對 ${sc.right} 題・用時 ${clock(sec)}${prev ? `・上次 ${prev.last}/${sc.total}` : ''}</p>`;
+    e.append(h('div', 'card', `<p>這份測驗用到單字表裡 <b class="num">${used.ids.length}</b> 個字，其中 <b class="num">${used.learned.length}</b> 個是你在秒認學過的。</p><p class="small muted">下面文章裡畫底線的就是學過的字，點一下看意思。</p>`));
+    stage.append(e);
+    test.parts.forEach((part, pi) => {
+      const box = h('section', 'r-part');
+      const pq = qs.filter((q) => q.pi === pi);
+      box.append(h('h3', null, PART_NAME[part.kind]));
+      const fill = (n) => { const q = qs[n - 1]; return `<span class="blank ${picks[n - 1] === q.ans ? 'ok' : 'bad'}">${n}　${esc(q.opts[q.ans])}</span>`; };
+      box.append(h('div', 'r-passage en', part.body.map((b) => blockHtml(b, (x) => mt(x, fill))).join('')));
+      pq.forEach((q) => {
+        const qb = h('div', 'r-q');
+        const ok = picks[q.n - 1] === q.ans;
+        qb.append(h('div', 'r-stem en', `<span class="num">${q.n}.</span> ${q.q ? mt(q.q) : ''} <span class="pill ${ok ? 'ok' : 'mark'}">${ok ? '答對' : picks[q.n - 1] == null ? '沒作答' : '答錯'}</span>`));
+        const opts = h('div', 'opts');
+        orders[q.n - 1].forEach((oi, j) => {
+          const cls = oi === q.ans ? ' right' : oi === picks[q.n - 1] ? ' wrong' : ' dim';
+          opts.append(h('div', `opt${part.kind === 'cloze' ? ' en-opt' : ' en'}${cls}`, `<span class="bub">${'ABCD'[j]}</span><span>${mt(q.opts[oi])}</span>`));
+        });
+        qb.append(opts, h('p', 'why small', `<b>解析</b>　${esc(q.why)}`));
+        box.append(qb);
+      });
+      stage.append(box);
+    });
+    stage.addEventListener('click', (ev) => {
+      const w = ev.target.closest('.lw');
+      if (!w) return;
+      const id = Number(w.dataset.id), c = S.cards[id];
+      toast(`${c.w}　${meaningLabel(c)}`, 3000);
+      if (voice.has(id)) voice.playWord(id);
+    });
+    const d2 = h('div', 'end-actions');
+    const again = h('button', 'btn ghost', '再做一次'); again.addEventListener('click', () => { sfx.unlock(); runReading(test); });
+    const b = h('button', 'btn primary', '回測驗列表'); b.addEventListener('click', leave);
+    d2.append(again, b);
+    stage.append(d2);
+    window.scrollTo(0, 0);
+    motion.finish(e, e.querySelector('.score'), sc.right);
+  }
 }
 
 /* ---------- settings ---------- */
