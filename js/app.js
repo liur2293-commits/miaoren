@@ -1,17 +1,17 @@
-import { createStore } from './store.js?v=mxdbrwj3';
-import { decryptBundle } from './crypto.js?v=mxdbrwj3';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxdbrwj3';
-import { createSession } from './session.js?v=mxdbrwj3';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxdbrwj3';
-import { sfx } from './sfx.js?v=mxdbrwj3';
-import { voice } from './audio.js?v=mxdbrwj3';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxdbrwj3';
-import { meaningLabel, pickOptions } from './options.js?v=mxdbrwj3';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxdbrwj3';
-import { motion } from './motion.js?v=mxdbrwj3';
-import { playIntro } from './intro.js?v=mxdbrwj3';
-import { variants, sentKey } from './sent.js?v=mxdbrwj3';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxdbrwj3';
+import { createStore } from './store.js?v=mxew8m82';
+import { decryptBundle } from './crypto.js?v=mxew8m82';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxew8m82';
+import { createSession } from './session.js?v=mxew8m82';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxew8m82';
+import { sfx } from './sfx.js?v=mxew8m82';
+import { voice } from './audio.js?v=mxew8m82';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxew8m82';
+import { meaningLabel, pickOptions } from './options.js?v=mxew8m82';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxew8m82';
+import { motion } from './motion.js?v=mxew8m82';
+import { playIntro } from './intro.js?v=mxew8m82';
+import { variants, sentKey } from './sent.js?v=mxew8m82';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxew8m82';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -104,6 +104,7 @@ async function boot() {
   S.states = (await store.getStates()) || {};
   S.meta = (await store.getKV('meta')) || {};
   S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] };
+  if (!S.meta.rtWhole) { S.meta.rt.recog = []; S.meta.rtWhole = true; }   // older recognition times stopped at "想到了", not at the answer
   applySettings();
 
   let buf = null, ver = null;
@@ -369,7 +370,7 @@ function runSession(q, mode = 'daily') {
     };
     motion.enter(prompt);
     if (think) {
-      const rv = tapLabel('reveal', '<span>在心裡說出意思，想到就點這裡</span><span class="small muted">點下去的速度＝你想出來的速度</span>', () => { recallMs = performance.now() - t0; sfx.tap(); rv.remove(); showOptions(); }, { haptic: controlHaptic(S.settings.haptics) });
+      const rv = tapLabel('reveal', '<span>在心裡說出意思，想到就點這裡</span><span class="small muted">從出題到選好答案都算時間</span>', () => { recallMs = performance.now() - t0; sfx.tap(); rv.remove(); showOptions(); }, { haptic: controlHaptic(S.settings.haptics) });
       area.append(rv);
     } else showOptions();
 
@@ -377,7 +378,9 @@ function runSession(q, mode = 'daily') {
       if (over) return;
       over = true; cancelAnimationFrame(raf);
       idk.remove();
-      const rtMs = recallMs ?? performance.now() - t0;
+      // the whole time to the answer: hesitating over the choices after "想到了" means the word was not really there yet
+      const rtMs = performance.now() - t0;
+      const split = recallMs != null && o ? { think: recallMs, pick: rtMs - recallMs } : null;
       const unsure = !o;
       const correct = !unsure && o.id === item.id;
       const res = session.answer(item, { correct, rtMs, at: new Date(), unsure });
@@ -397,17 +400,17 @@ function runSession(q, mode = 'daily') {
       setCombo(res.combo);
       // a quick right answer moves on by itself, so only the word; otherwise the word and then its sentence
       if (S.settings.speak === 'after') { if (correct && S.settings.autoNext) voice.playWord(item.id); else voice.playAll(item.id, sk); }
-      feedback(item, res, o, rtMs);
+      feedback(item, res, o, rtMs, split);
     }
   }
 
-  function feedback(item, res, chosen, rtMs) {
+  function feedback(item, res, chosen, rtMs, split) {
     const card = S.cards[item.id], sen = sentOf(item), sk = skOf(item);
     const fb = h('div', `fb${res.correct ? '' : ' bad'}`);
     const note = res.correct
       ? (item.role === 'firstquiz' ? '學起來了，明天再考一次' : item.role === 'relearn' ? '記回來了' : speedLabel(true, res.rating))
       : item.role === 'test' ? '記下來了，考完會列出來' : res.unsure ? '沒關係，看一下答案，等一下再考一次' : speedLabel(false, res.rating);
-    fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : res.unsure ? '想不起來' : '答錯'}</b>${res.unsure ? '' : `<span class="num">${(rtMs / 1000).toFixed(1)} 秒</span>`}<span class="small muted">${note}</span>`));
+    fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : res.unsure ? '想不起來' : '答錯'}</b>${res.unsure ? '' : `<span class="num">${(rtMs / 1000).toFixed(1)} 秒</span>${split ? `<span class="small muted">想 ${(split.think / 1000).toFixed(1)}＋選 ${(split.pick / 1000).toFixed(1)}</span>` : ''}`}<span class="small muted">${note}</span>`));
     if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en" data-say="w">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
     if (sen && (item.kind !== 'context' || !res.correct)) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
     if (sen) fb.append(h('div', 'small muted', esc(sen.zh)));
@@ -908,7 +911,7 @@ function backupView() {
     try {
       const n = await store.importBackup(await file.text());
       S.states = await store.getStates(); S.settings = { ...DEFAULTS, ...(await store.getSettings()) };
-      S.meta = (await store.getKV('meta')) || {}; S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] };
+      S.meta = (await store.getKV('meta')) || {}; S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] }; if (!S.meta.rtWhole) { S.meta.rt.recog = []; S.meta.rtWhole = true; }
       applySettings(); toast(`已匯入 ${n} 個字的進度`); location.hash = ''; route();
     } catch (e) { toast(e.message || '匯入失敗'); }
   });

@@ -1,9 +1,9 @@
 // One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
-import { review } from './fsrs-wrap.js?v=mxdbrwj3';
-import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxdbrwj3';
-import { pickOptions } from './options.js?v=mxdbrwj3';
-import { dayKey } from './day.js?v=mxdbrwj3';
-import { variants, nextVariant } from './sent.js?v=mxdbrwj3';
+import { review } from './fsrs-wrap.js?v=mxew8m82';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxew8m82';
+import { pickOptions } from './options.js?v=mxew8m82';
+import { dayKey } from './day.js?v=mxew8m82';
+import { variants, nextVariant } from './sent.js?v=mxew8m82';
 
 const REVIEWS_PER_NEW = 4;
 
