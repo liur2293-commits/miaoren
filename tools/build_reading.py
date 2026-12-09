@@ -6,7 +6,8 @@ Writes ../private/build/reading.json, which tools/encrypt.mjs puts in the bundle
 
 A test file:
   id       "r01"
-  unlock   learned words needed to open it (100, 200 ...)
+  unlock   about how many learned words it is written for (100, 200 ...): sorts the tests; the app opens a test by coverage
+  glossary {base form: 中文} for every word that is neither a list word nor CEEC level 1-2 (shown after the test)
   topics   short Chinese topic line shown in the list
   nomark   word forms not to mark as list words because the passage uses another sense ("found" as the past of find)
   parts    [{kind: "cloze" | "reading", lead, body: [block], qs: [question]}]
@@ -16,8 +17,20 @@ A test file:
             fixed: true to keep the option order (options that refer to each other)}
 Every word form that matches a list word becomes a mark [form, card id]; the app underlines it after the test
 when that word is learned.
+
+Coverage (tools/lexis.py): the passages' words are sorted into always known (CEEC 大考 level 1-2, names, words glossed in
+place like real 統測 papers do), list words (known once learned in the app) and hard words (CEEC 3-6 or beyond, not on the
+list: never counted as known). Each test gets cov = {n, fixed, cards: [[id, count]]} and hard = [[word, 中文]]; the app
+opens a test when the list words not yet learned make up at most 2% of its words. Real 111-115 統測 and 111-114 模考
+passages, profiled the same way, stay near 94% even with all 1693 words learned, so tests are written to that profile:
+the report prints it per passage and flags a passage outside the real range.
 """
 import glob, json, os, re, sys
+from collections import Counter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import lexis
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PRIV = os.path.join(HERE, '..', '..', 'private')
@@ -139,9 +152,74 @@ def marks(test, byw):
     return out
 
 
+def body_texts(part):
+    for b in part['body']:
+        if 'p' in b: yield b['p']
+        if 'h' in b: yield b['h']
+        yield from b.get('ul', [])
+        if 'table' in b:
+            yield from b['table'].get('head', [])
+            for r in b['table']['rows']: yield ' . '.join(r)
+        for name, line in b.get('chat', []): yield line
+
+
+def q_texts(part):
+    for q in part['qs']:
+        if q.get('q'): yield q['q']
+        yield from q['opts']
+
+
+# Words of the question format itself (every real paper asks 'in the second paragraph'): not listed as hard words.
+QMETA = {'paragraph', 'paragraphs'}
+
+
+def profile(test, byw, ceec):
+    """Coverage data for the app, the hard-word list, and per-part numbers for the report."""
+    skip = {x.lower() for x in test.get('nomark', [])}
+    gl = {k.lower(): v for k, v in test.get('glossary', {}).items()}
+    n = fixed = 0
+    cards, hard, missing, parts = Counter(), {}, [], []
+    for part in test['parts']:
+        text = '\n'.join(body_texts(part))
+        toks = lexis.classify(text, byw, ceec, skip)
+        kinds = Counter(k for _, k, _ in toks if k != 'num')
+        pn = sum(kinds.values())
+        n += pn
+        fixed += kinds['basic'] + kinds['name'] + kinds['gloss']
+        cards.update(r for _, k, r in toks if k == 'card')
+        sents = [x for x in re.split(r'(?<=[.!?])["”]?\s+', text) if len(re.findall(r'[A-Za-z]+', x)) > 2]
+        parts.append(dict(kind=part['kind'], n=pn, wps=pn / max(1, len(sents)), ceil=1 - (kinds['high'] + kinds['off']) / pn,
+                          high=kinds['high'] / pn, off=kinds['off'] / pn, gloss=kinds['gloss'], card=kinds['card'] / pn))
+        qtoks = lexis.classify('\n'.join(q_texts(part)), byw, ceec, skip)
+        for tok, k, _ in toks + [x for x in qtoks if lexis.norm(x[0]) not in QMETA]:
+            if k not in ('high', 'off'): continue
+            t = lexis.norm(tok)                 # glossary keys are base forms: 'baker' covers bakers, 'weave' weaving
+            key = next((c for c in [t, *lexis.inflections(t)[0], lexis.base_form(tok, ceec)] if c in gl), None)
+            if key is None: missing.append(tok); continue
+            hard.setdefault(key, [key, gl[key]])
+    cov = {'n': n, 'fixed': fixed, 'cards': sorted([i, c] for i, c in cards.items())}
+    return cov, list(hard.values()), sorted(set(missing)), parts
+
+
+def unlock_at(cov, rank, allow=0.02):
+    """Learned words needed, in the predicted learning order, before the test opens."""
+    need = sorted((rank.get(i, 10 ** 6), c) for i, c in cov['cards'])
+    left, last = sum(c for _, c in need), 0
+    for r, c in need:
+        if left <= allow * cov['n']: return last    # everything from rank r on may stay unlearned
+        left -= c
+        last = r
+    return last
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     cards, byw = load_cards()
+    ceec = json.load(open(os.path.join(PRIV, 'build', 'ceec.json'), encoding='utf-8'))
+    rank = {}
+    if '--order' in sys.argv:            # predicted learning order (a simulation of js/queue.js), for the report only
+        order = json.load(open(sys.argv[sys.argv.index('--order') + 1], encoding='utf-8'))
+        rank = {o['id']: k + 1 for k, o in enumerate(order)}
     tests = []
     bad = False
     for f in sorted(glob.glob(os.path.join(PRIV, 'reading', 'r*.json'))):
@@ -152,11 +230,32 @@ def main():
             print(os.path.basename(f), 'ERRORS:', *errs, sep='\n  ')
         m = marks(t, byw)
         t['marks'] = sorted(m.items())
+        t['cov'], t['hard'], missing, parts = profile(t, byw, ceec)
+        if missing:
+            bad = True
+            print(os.path.basename(f), 'ERRORS: no glossary entry for', ', '.join(missing))
         tests.append(t)
         nq = sum(len(p['qs']) for p in t['parts'])
         ans = ''.join('ABCD'[q['ans']] for p in t['parts'] for q in p['qs'])
-        print(f"{t['id']} unlock {t['unlock']}: {nq} questions, answers {ans}, {len(set(m.values()))} list words")
+        c = t['cov']
+        ceil = (c['fixed'] + sum(k for _, k in c['cards'])) / c['n']
+        at = f", opens at ~{unlock_at(c, rank)} words in the predicted order" if rank else ''
+        print(f"{t['id']} unlock {t['unlock']}: {nq} questions, answers {ans}, {len(set(m.values()))} list words,"
+              f" {c['n']} words, ceiling {ceil:.1%}{at}")
+        for p in parts:
+            flag = ''
+            # real 111-115 統測 / 111-114 模考, measured the same way: cloze 138-197 words (median 158), ceiling median
+            # 95.9% (middle half 94.4-97.3%); reading 72-349 words (median 242), ceiling median 94.8% (91.3-95.8%,
+            # lowest 83.8%); 10-32 words a sentence (median 14.3). A passage easier than the real upper quarter is flagged,
+            # and so is one harder than the hardest real ones. Notices, tables and chats run short sentences by nature.
+            lo, hi, clo, chi = (135, 200, 0.90, 0.975) if p['kind'] == 'cloze' else (70, 350, 0.84, 0.965)
+            if not lo <= p['n'] <= hi: flag += ' LENGTH'
+            if not 6 <= p['wps'] <= 32: flag += ' SENTENCES'
+            if not clo <= p['ceil'] <= chi: flag += ' CEILING'
+            print(f"    {p['kind']:7} {p['n']:4} words {p['wps']:4.1f} w/s  ceiling {p['ceil']:6.1%}  (CEEC 3-6 {p['high']:4.1%},"
+                  f" beyond {p['off']:4.1%}, glossed {p['gloss']}, list {p['card']:4.1%}){flag}")
         if '--report' in sys.argv:
+            print('    hard words:', '; '.join(f'{w} {z}' for w, z in t['hard']))
             for k, i in sorted(m.items(), key=lambda x: x[1]):
                 c = cards[i]
                 print(f"    {k:16} -> {c['w']:16} {'; '.join(s.get('pos', '') + ' ' + '、'.join(s.get('zh', [])) for s in c['senses'])}")

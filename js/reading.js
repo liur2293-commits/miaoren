@@ -1,16 +1,39 @@
-// Mock reading tests (統測-style cloze + reading), one opened per 100 learned words. Pure helpers; screens are in app.js.
+// Mock reading tests (統測-style cloze + reading). Pure helpers; screens are in app.js.
 // A test: {id, unlock, topics, parts: [{kind: 'cloze' | 'reading', lead, body: [block], qs: [{q?, opts, ans, why, fixed?}]}],
-// marks: [[word form, card id]]} (built by tools/build_reading.py).
+// marks: [[word form, card id]], cov: {n, fixed, cards: [[card id, count]]}, hard: [[word, 中文]]} (tools/build_reading.py).
 
 const WORD = /[A-Za-z]+(?:['’][A-Za-z]+)?/g;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Which tests are open at this many learned words, and how far the next one is. */
-export function readingStatus(tests, learned) {
-  const open = tests.filter((t) => learned >= t.unlock);
-  const next = tests.find((t) => learned < t.unlock) || null;
-  return { open, next, need: next ? next.unlock - learned : 0 };
+/** A test opens when the list words not yet learned make up at most this share of its words. */
+export const ALLOW = 0.02;
+
+/**
+ * How much of a test's passages the learner can read: words always known (CEEC 大考 level 1-2, names, words glossed in
+ * place) plus the list words already learned, over all words. Hard words off the list never count, as in the real exam.
+ * pct now, ceil with every list word learned, need = pct to reach before it opens, left = distinct list words not learned.
+ */
+export function coverage(test, isLearnedId) {
+  const c = test.cov;
+  let known = c.fixed, all = c.fixed, missing = 0, left = 0;
+  for (const [id, k] of c.cards) {
+    all += k;
+    if (isLearnedId(id)) known += k; else { missing += k; left++; }
+  }
+  return { pct: known / c.n, ceil: all / c.n, need: (all - ALLOW * c.n) / c.n, missing, left, ok: missing <= ALLOW * c.n };
 }
+
+/** Open tests, and the locked one nearest to opening (fewest unlearned list-word tokens over its allowance). */
+export function readingStatus(tests, isLearnedId) {
+  const rows = tests.map((t) => ({ t, c: coverage(t, isLearnedId) }));
+  const open = rows.filter((r) => r.c.ok).map((r) => r.t);
+  const gap = (r) => r.c.missing - ALLOW * r.t.cov.n;
+  const next = rows.filter((r) => !r.c.ok).sort((a, b) => gap(a) - gap(b))[0] || null;
+  return { open, next: next ? next.t : null, nextCov: next ? next.c : null };
+}
+
+/** A share as a percent with one decimal: rounded down, or up for a target, so a locked test never shows 'now' >= 'need'. */
+export const pct = (x, up = false) => `${(up ? Math.ceil(x * 1000 - 1e-9) : Math.floor(x * 1000 + 1e-9)) / 10}%`;
 
 /** Option order for one attempt (indexes into q.opts): shuffled, unless the options refer to each other. */
 export function optionOrder(q, rng = Math.random) {
@@ -34,10 +57,11 @@ export function scoreTest(test, picks) {
   return { right: qs.length - wrong.length, total: qs.length, wrong };
 }
 
-/** List words used in the test, and those already learned. */
+/** List words used in the test, those already learned, and the ones still to learn (above CEEC level 2, by count). */
 export function wordsUsed(test, isLearnedId) {
   const ids = [...new Set((test.marks || []).map(([, id]) => id))];
-  return { ids, learned: ids.filter(isLearnedId) };
+  const todo = (test.cov ? test.cov.cards : []).filter(([id]) => !isLearnedId(id)).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  return { ids, learned: ids.filter(isLearnedId), todo };
 }
 
 /**

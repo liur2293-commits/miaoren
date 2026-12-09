@@ -218,3 +218,6 @@ details.groups .list-row .en b { color: var(--mark); }
 .r-count { text-align: center; }
 .end-actions { display: flex; flex-direction: column; gap: 8px; }
 .list-row.locked { opacity: .55; }
+.r-gloss .list-row { grid-template-columns: minmax(5.5em, auto) minmax(0, 1fr); align-items: baseline; }
+.r-gloss .list-row .small { text-align: right; }
+.lw-row { cursor: pointer; }

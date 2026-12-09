@@ -9,7 +9,7 @@ import { encryptBundle, decryptBundle } from '../js/crypto.js';
 import { createStore } from '../js/store.js';
 import { createSession } from '../js/session.js';
 import { variants, nextVariant, sentKey } from '../js/sent.js';
-import { readingStatus, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from '../js/reading.js';
+import { readingStatus, coverage, pct, ALLOW, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from '../js/reading.js';
 
 const POS = ['n.', 'v.', 'adj.', 'adv.'];
 function makeCards(n) {
@@ -526,18 +526,31 @@ test('drill: groups with two or more meanings, every word asked, wrong choices o
 // ---------- reading tests ----------
 const RT = {
   id: 'r01', unlock: 100, marks: [['attended', 3], ['rapid', 5], ["teacher's", 7]],
+  cov: { n: 100, fixed: 90, cards: [[3, 2], [5, 3], [7, 1]] }, hard: [['orchid', '蘭花']],
   parts: [
     { kind: 'cloze', body: [{ p: 'People [[1]] the show & left [[2]].' }], qs: [{ opts: ['a', 'b', 'c', 'd'], ans: 2, why: 'x' }, { opts: ['a', 'b', 'c', 'd'], ans: 0, why: 'x' }] },
     { kind: 'reading', body: [{ table: { head: ['Day', 'Hours'], rows: [['Mon.', '9:00']] } }], qs: [{ q: 'Which?', opts: ['a', 'b', 'c', 'd'], ans: 1, why: 'x', fixed: true }] },
   ],
 };
-test('a reading test opens at its learned-word count', () => {
-  const tests = [{ id: 'r01', unlock: 100 }, { id: 'r02', unlock: 200 }];
-  assert.deepEqual(readingStatus(tests, 99).open.length, 0);
-  assert.equal(readingStatus(tests, 99).need, 1);
-  assert.equal(readingStatus(tests, 100).open.length, 1);
-  assert.equal(readingStatus(tests, 150).next.id, 'r02');
-  assert.equal(readingStatus(tests, 250).next, null);
+test('a reading test opens when the unlearned list words are at most 2% of its words', () => {
+  assert.equal(ALLOW, 0.02);
+  // 100 words: 90 always known, list words 3 (x2), 5 (x3), 7 (x1); 4 tokens unknown off the list
+  const none = coverage(RT, () => false);
+  assert.deepEqual([none.pct, none.ceil, none.missing, none.left, none.ok], [0.9, 0.96, 6, 3, false]);
+  assert.ok(Math.abs(none.need - 0.94) < 1e-9);
+  const some = coverage(RT, (id) => id === 5);                 // 3 unlearned tokens left > 2
+  assert.equal(some.ok, false);
+  const most = coverage(RT, (id) => id !== 7);                 // 1 unlearned token left <= 2
+  assert.deepEqual([most.pct, most.ok, most.left], [0.95, true, 1]);
+  const t2 = { ...RT, id: 'r02', cov: { n: 100, fixed: 80, cards: [[3, 10], [9, 6]] } };
+  const st = readingStatus([RT, t2], (id) => id === 3 || id === 5);
+  assert.deepEqual(st.open.map((t) => t.id), ['r01']);
+  assert.equal(st.next.id, 'r02');
+  assert.equal(st.nextCov.left, 1);
+  assert.equal(readingStatus([RT], () => true).next, null);
+  assert.equal(pct(0.91999), '91.9%');
+  assert.equal(pct(0.91901, true), '92%');
+  assert.equal(pct(0.9, true), '90%');
 });
 test('reading questions are numbered across parts and scored', () => {
   const qs = questions(RT);
@@ -560,7 +573,7 @@ test('markText escapes, draws blanks and underlines only learned list words', ()
   assert.match(html, /<b class="lw" data-id="7">teacher’s<\/b>/);
   assert.doesNotMatch(html, /data-id="5"/);
   assert.equal(markText('[[2]]', { blank: (n) => `<i>${n}</i>` }), '<i>2</i>');
-  assert.deepEqual(wordsUsed(RT, learned), { ids: [3, 5, 7], learned: [3, 7] });
+  assert.deepEqual(wordsUsed(RT, learned), { ids: [3, 5, 7], learned: [3, 7], todo: [5] });
 });
 test('reading blocks render tables and lists', () => {
   const id = (x) => x;

@@ -1,18 +1,18 @@
-import { createStore } from './store.js?v=mxg76g1r';
-import { decryptBundle } from './crypto.js?v=mxg76g1r';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxg76g1r';
-import { createSession } from './session.js?v=mxg76g1r';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxg76g1r';
-import { sfx } from './sfx.js?v=mxg76g1r';
-import { voice } from './audio.js?v=mxg76g1r';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxg76g1r';
-import { meaningLabel, pickOptions } from './options.js?v=mxg76g1r';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxg76g1r';
-import { motion } from './motion.js?v=mxg76g1r';
-import { playIntro } from './intro.js?v=mxg76g1r';
-import { variants, sentKey } from './sent.js?v=mxg76g1r';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxg76g1r';
-import { readingStatus, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxg76g1r';
+import { createStore } from './store.js?v=mxg90xe3';
+import { decryptBundle } from './crypto.js?v=mxg90xe3';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxg90xe3';
+import { createSession } from './session.js?v=mxg90xe3';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxg90xe3';
+import { sfx } from './sfx.js?v=mxg90xe3';
+import { voice } from './audio.js?v=mxg90xe3';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxg90xe3';
+import { meaningLabel, pickOptions } from './options.js?v=mxg90xe3';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxg90xe3';
+import { motion } from './motion.js?v=mxg90xe3';
+import { playIntro } from './intro.js?v=mxg90xe3';
+import { variants, sentKey } from './sent.js?v=mxg90xe3';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxg90xe3';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxg90xe3';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -61,6 +61,7 @@ function familyHtml(card) {
   return `<div class="family"><div class="small muted">同一家族（粗體是不同的字首字尾）</div>${rows}</div>`;
 }
 const isLearned = (c) => !!(S.states[c.id] && S.states[c.id].s);
+const isLearnedId = (id) => isLearned(S.cards[id]);
 let rootIdx = null;
 const roots = () => rootIdx || (rootIdx = rootIndex(S.cards));
 
@@ -223,7 +224,7 @@ function homeView() {
   card.append(tapLabel('btn ghost', '全部混考', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '同字根・同家族練習', () => { location.hash = '#drill'; }, { haptic: controlHaptic(S.settings.haptics) }));
   if (S.reading.length) {
-    const fresh = readingStatus(S.reading, learned).open.filter((t) => !readingDone(t)).length;
+    const fresh = readingStatus(S.reading, isLearnedId).open.filter((t) => !readingDone(t)).length;
     card.append(tapLabel('btn ghost', `閱讀成果測驗${fresh ? ` <span class="pill mark">${fresh} 份新解鎖</span>` : ''}`, () => { location.hash = '#reading'; }, { haptic: controlHaptic(S.settings.haptics) }));
   }
   frag.append(card);
@@ -234,8 +235,8 @@ function homeView() {
   prog.innerHTML = `<div class="top"><b>已學 <span class="num">${learned}</span> / <span class="num">${S.cards.length}</span></b><span class="small muted">離統測 <span class="num">${examLeft}</span> 天</span></div>`
     + `<div class="progress"><i style="width:${(learned / Math.max(1, S.cards.length)) * 100}%"></i></div>`
     + `<p class="small muted">${finish ? `照每天 ${S.settings.newPerDay} 個新字，預計 ${fmtDate(finish)} 學完全部新字。` : '新字全部學完了，現在專心複習與加速。'}</p>`;
-  const rs = S.reading.length ? readingStatus(S.reading, learned) : null;
-  if (rs && rs.next) prog.append(h('p', 'small muted', `再學 <span class="num">${rs.need}</span> 個字，解鎖第 ${S.reading.indexOf(rs.next) + 1} 份閱讀成果測驗。`));
+  const rs = S.reading.length ? readingStatus(S.reading, isLearnedId) : null;
+  if (rs && rs.next) prog.append(h('p', 'small muted', `閱讀成果測驗第 ${S.reading.indexOf(rs.next) + 1} 份最接近解鎖：你認得 <span class="num">${covPct(rs.nextCov.pct)}</span> 的字，到 <span class="num">${covPct(rs.nextCov.need, true)}</span> 就開。`));
   frag.append(prog);
 
   const nav = h('nav', 'nav');
@@ -758,40 +759,44 @@ function runDrill(blocks, again) {
   startBlock();
 }
 
-/* ---------- reading tests: a 統測-style mock test opens every 100 learned words (practice only, does not change the schedule) ---------- */
+/* ---------- reading tests: 統測-style mock tests, opened by how much of each the learner can read (practice only, does not change the schedule) ---------- */
 const readingDone = (t) => !!(S.meta.reading && S.meta.reading[t.id]);
 const PART_NAME = { cloze: '綜合測驗', reading: '閱讀測驗' };
+const testWords = (t) => t.cov.n;
+const testMinutes = (t) => Math.round(testWords(t) / 100 + questions(t).length * 1.2);
 
 function readingView() {
   const wrap = h('div', 'set');
   const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '閱讀成果測驗')); wrap.append(top);
-  const learned = learnedCount();
-  const st = readingStatus(S.reading, learned);
+  const st = readingStatus(S.reading, isLearnedId);
   const c1 = h('section', 'card');
-  c1.append(h('p', null, '每學會 100 個字，就開一份模擬閱讀測驗：看看學過的字放進文章裡，你讀不讀得懂。做完會把文章裡你在秒認學過的字畫出來。'));
-  c1.append(h('p', 'small muted', '<span class="pill mark">模擬題・非官方</span>　題型照統測的綜合測驗和閱讀測驗：1 篇克漏字（4 題）＋2 篇閱讀（6 題），約 12 分鐘。文章和題目由 AI 撰寫，人物與情境是虛構的。不會改變複習排程。'));
+  c1.append(h('p', null, '照統測真題難度出的模擬綜合測驗和閱讀測驗：篇長、句長、單字表外生字的比例都對齊 111–115 年統測和 111–114 年模考。你學的字夠讀這一份了就會解鎖，做完會列出你還不會的字。'));
+  c1.append(h('p', 'small muted', '<span class="pill mark">模擬題・非官方</span>　每份 1 篇綜合測驗＋2 篇閱讀，共 10 題。文章和題目由 AI 撰寫，人物與情境是虛構的。不會改變複習排程。'));
   const why = h('details', 'groups');
-  why.append(h('summary', null, '<span>難度怎麼對標、有什麼限制</span>'));
-  why.append(h('div', 'small', '<p>依據：111–115 年統測英文試題（技專校院入學測驗中心公布）和 111–114 年第一次聯合模擬考。兩者的綜合測驗每篇約 135–200 字、4–5 題；閱讀測驗每篇約 70–360 字（不算圖表）、2–5 題，題型以細節和圖表題最多，其次是主旨、字義、推論和排序。這裡每份的篇幅和題型照這個範圍出，題數大約是正式考卷這兩大題的一半。</p>'
-    + '<p>限制：題文盡量用你已經學過的字，所以單字難度通常比正式考卷低，分數不能直接換算成統測分數。正式考卷還有字彙題、對話題和非選擇題，這裡沒有。題目經過逐題檢查只有一個正確答案，但仍可能有疏漏，覺得有問題可以回報。</p>'));
+  why.append(h('summary', null, '<span>難度怎麼對標、什麼時候解鎖</span>'));
+  why.append(h('div', 'small', '<p><b>對標方式</b>　分析 48 篇真題文章（111–115 年統測、111–114 年第一次聯合模擬考的綜合測驗與閱讀測驗）。綜合測驗每篇 138–197 字（中位數 158），閱讀每篇 72–349 字（中位數 242），每句中位數約 14 字。就算 1693 字全部學會，真題每篇你認得的字中位數約 95%（48 篇有 25 篇超過 95%），最難的四分之一篇不到 92%，最難一篇約 84%。差的部分是單字表外的字：中位數約 3.6% 是大考 3–6 級的字，約 1.3% 連大考詞彙表都沒有。</p>'
+    + '<p>這裡 17 份、51 篇照同樣的尺出：每篇認得比例中位數約 94.5%，約四分之一的篇不到 92%，最難一篇約 89%，整體略難於真題。真題裡最難那幾篇（84–89%）比這裡任何一篇都難，也有四分之一的真題比這裡最簡單的一篇還簡單。</p>'
+    + '<p><b>為什麼用大考詞彙表</b>　統測沒有公布官方字表：技高英語文課綱只說教材生字盡量選常用 3,500 字，沒有指定是哪一份。所以借用大考中心《高中英文參考詞彙表》（111 學年度起適用，6 級約 6000 詞）當尺，只用來分「1–2 級基本字」和「比較難的字」。真題和這裡的題目用同一把尺量，就算這把尺跟統測出題用的字不完全一樣，偏差也會兩邊一起偏，比較結果仍然成立。</p>'
+    + '<p><b>解鎖</b>　大考 1–2 級的基本字（國中程度，包括單字表裡的 plan、through 這類字）、人名地名、文中括號附中文的字，算你會；單字表裡 3 級以上的字，要在秒認學過才算會。一份測驗裡你還沒學過的單字表字只剩全文 2% 以內就解鎖，這時你認得的字比例，接近「1693 字全學完去考真題」的程度。研究上認得 95% 的字是勉強讀懂的門檻、98% 才算讀得順（Laufer & Ravenhorst-Kalovski 2010），真題約一半不到 95%，分數偏低是正常的。</p>'
+    + '<p><b>限制</b>　這裡只對齊了「字」的難度。題目問法、選項的迷惑程度、句子結構沒辦法用數字對齊，是照真題題型自己出的。詞形（went 算 go）和人名是程式自動判斷，可能有少量誤判；基本字是假設你會，不一定真的會。題目逐題檢查過只有一個正確答案，但仍可能有疏漏。正式考卷還有字彙題、對話題和非選擇題，這裡沒有，分數不能直接換算成統測分數。</p>'));
   c1.append(why);
   wrap.append(c1);
   const c2 = h('section', 'card');
-  c2.append(h('div', 'top', `<b>已學 <span class="num">${learned}</span> 字</b><span class="small muted">${st.open.length} / ${S.reading.length} 份已解鎖</span>`));
+  c2.append(h('div', 'top', `<b>已學 <span class="num">${learnedCount()}</span> 字</b><span class="small muted">${st.open.length} / ${S.reading.length} 份已解鎖</span>`));
   const list = h('div', 'list');
   S.reading.forEach((t, k) => {
     const rec = (S.meta.reading || {})[t.id];
     const nq = questions(t).length;
+    const cv = coverage(t, isLearnedId);
     const label = `<span><b>第 ${k + 1} 份</b>　<span class="small muted">${esc(t.topics || '')}</span></span>`;
-    if (learned < t.unlock) {
-      list.append(h('div', 'list-row locked', `${label}<span class="small muted">學會 ${t.unlock} 字解鎖</span>`));
+    if (!cv.ok) {
+      list.append(h('div', 'list-row locked', `${label}<span class="small muted num">認得 ${covPct(cv.pct)}・到 ${covPct(cv.need, true)} 解鎖</span>`));
     } else {
       list.append(tapLabel('list-row pick-group', `${label}<span class="small num">${rec ? `最佳 ${rec.best}/${nq} ›` : '<span class="pill mark">開始</span>'}</span>`, () => runReading(t), { haptic: controlHaptic(S.settings.haptics), once: false }));
     }
   });
   c2.append(list);
-  if (st.next) c2.append(h('p', 'small muted', `再學 ${st.need} 個字解鎖下一份。`));
-  else if (learned < S.cards.length) c2.append(h('p', 'small muted', `目前做好 ${S.reading.length} 份（到 ${S.reading.at(-1).unlock} 字），後面的會陸續加上。`));
+  if (st.next) c2.append(h('p', 'small muted', `最接近解鎖的是第 ${S.reading.indexOf(st.next) + 1} 份：它用到的單字表字還有 ${st.nextCov.left} 個你沒學過。照每天的新字繼續學，會陸續解鎖。`));
   wrap.append(c2);
   return wrap;
 }
@@ -819,7 +824,7 @@ function runReading(test) {
   });
 
   const k = S.reading.indexOf(test) + 1;
-  stage.append(h('div', 'prompt', `<span class="kind">閱讀成果測驗・第 ${k} 份</span><p class="small muted">共 ${qs.length} 題，建議 12 分鐘內做完。不懂的字先猜，做完會有解析。</p>`));
+  stage.append(h('div', 'prompt', `<span class="kind">閱讀成果測驗・第 ${k} 份</span><p class="small muted">共 ${qs.length} 題、約 ${testWords(test)} 字，建議 ${testMinutes(test)} 分鐘內做完。不懂的字先猜，做完會有解析和生字表。</p>`));
   const optEls = [];
   test.parts.forEach((part, pi) => {
     const sec = h('section', 'r-part');
@@ -872,7 +877,9 @@ function runReading(test) {
     stage.replaceChildren();
     const e = h('div', 'end');
     e.innerHTML = `<p class="kind">閱讀成果測驗・第 ${k} 份</p><div class="score">0</div><p class="muted">${sc.total} 題答對 ${sc.right} 題・用時 ${clock(sec)}${prev ? `・上次 ${prev.last}/${sc.total}` : ''}</p>`;
-    e.append(h('div', 'card', `<p>這份測驗用到單字表裡 <b class="num">${used.ids.length}</b> 個字，其中 <b class="num">${used.learned.length}</b> 個是你在秒認學過的。</p><p class="small muted">下面文章裡畫底線的就是學過的字，點一下看意思。</p>`));
+    const cv = coverage(test, isL);
+    e.append(h('div', 'card', `<p>這份文章你認得 <b class="num">${covPct(cv.pct)}</b> 的字（1693 字全學完是 <span class="num">${covPct(cv.ceil)}</span>，真題每篇中位數約 95%）。</p>`
+      + `<p>用到單字表裡 <b class="num">${used.ids.length}</b> 個字，其中 <b class="num">${used.learned.length}</b> 個是你在秒認學過的。</p><p class="small muted">文章裡畫底線的是學過的字，點一下看意思。生字表在最下面。</p>`));
     stage.append(e);
     test.parts.forEach((part, pi) => {
       const box = h('section', 'r-part');
@@ -895,12 +902,25 @@ function runReading(test) {
       stage.append(box);
     });
     stage.addEventListener('click', (ev) => {
-      const w = ev.target.closest('.lw');
+      const w = ev.target.closest('.lw, .lw-row');
       if (!w) return;
       const id = Number(w.dataset.id), c = S.cards[id];
       toast(`${c.w}　${meaningLabel(c)}`, 3000);
       if (voice.has(id)) voice.playWord(id);
     });
+    const gl = h('section', 'card r-gloss');
+    gl.append(h('h3', null, '這份你還不會的字'));
+    if (used.todo.length) {
+      gl.append(h('p', 'small muted', '單字表裡還沒學的（之後會在每日新字出現，點一下聽發音）'));
+      const box = h('div', 'list');
+      used.todo.forEach((id) => { const c = S.cards[id]; const r = h('div', 'list-row lw-row', `<span class="en">${esc(c.w)}</span><span class="small">${esc(meaningLabel(c))}</span>`); r.dataset.id = id; box.append(r); });
+      gl.append(box);
+    }
+    if (test.hard.length) {
+      gl.append(h('p', 'small muted', '單字表外的字（真題也會出現這種字，考試時靠上下文猜）'));
+      gl.append(h('div', 'list', test.hard.map(([w, zh]) => `<div class="list-row"><span class="en">${esc(w)}</span><span class="small">${esc(zh)}</span></div>`).join('')));
+    }
+    stage.append(gl);
     const d2 = h('div', 'end-actions');
     const again = h('button', 'btn ghost', '再做一次'); again.addEventListener('click', () => { sfx.unlock(); runReading(test); });
     const b = h('button', 'btn primary', '回測驗列表'); b.addEventListener('click', leave);
