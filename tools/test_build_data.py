@@ -64,6 +64,33 @@ class BuildTests(unittest.TestCase):
         self.assertIn(self.by['advise']['id'], self.by['advice']['fam'])
         self.assertNotIn(self.by['effect']['id'], self.by['affect']['fam'])
 
+    def test_shorter_meanings(self):
+        self.assertEqual(bd.merge_same([{'pos': 'v.', 'zh': ['治療']}, {'pos': 'n.', 'zh': ['治療']}, {'pos': 'n.', 'zh': ['藥']}]),
+                         [{'pos': 'v. n.', 'zh': ['治療']}, {'pos': 'n.', 'zh': ['藥']}])
+        cards = [{'w': 'rude', 'senses': [{'pos': 'adj.', 'zh': ['粗魯的', '粗暴的']}]},
+                 {'w': 'cure', 'senses': [{'pos': 'v.', 'zh': ['治療']}, {'pos': 'n.', 'zh': ['治療']}]}]
+        bd.simplify(cards, {'rude': bd.parse_senses('(adj.) 粗魯的')})
+        self.assertEqual(cards[0]['senses'], [{'pos': 'adj.', 'zh': ['粗魯的']}])
+        self.assertEqual(cards[0]['zhAll'], ['粗魯的', '粗暴的'])     # the merged-away meaning still blocks wrong choices
+        self.assertEqual(cards[1]['senses'], [{'pos': 'v. n.', 'zh': ['治療']}])
+        self.assertNotIn('zhAll', cards[1])
+        with self.assertRaises(ValueError):
+            bd.simplify(cards, {'rudee': bd.parse_senses('(adj.) 粗魯的')})
+
+    def test_simplify_file(self):
+        table = bd.read_simplify()
+        self.assertGreater(len(table), 500)
+        cards = bd.simplify(bd.build(bd.read_rows(CSV)), table)
+        by = {c['w']: c for c in cards}
+        for c in cards:
+            shown = [z for s in c['senses'] for z in s['zh']]
+            self.assertTrue(shown)
+            self.assertTrue(set(shown) <= set(c.get('zhAll', shown)))
+            full = {z for s in self.by[c['w']]['senses'] for z in s['zh']}
+            self.assertTrue(full <= set(c.get('zhAll', shown)), c['w'])    # nothing of the source is lost for the checks
+        self.assertEqual(len({z for s in by['company']['senses'] for z in s['zh']} & {'陪伴', '公司'}), 2)
+        self.assertEqual(len({z for s in by['rough']['senses'] for z in s['zh']} & {'粗糙的', '粗暴的'}), 2)
+
     def test_family(self):
         self.assertTrue(bd.same_family('decide', 'decision'))
         self.assertTrue(bd.same_family('accuracy', 'accurate'))

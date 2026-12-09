@@ -109,6 +109,13 @@ test('options: four choices, answer once, no shared meaning', () => {
     assert.ok(!opts.some((o) => o.id === 9));
   }
   assert.equal(meaningLabel({ senses: [{ pos: 'v.', zh: ['甲', '乙'] }, { pos: 'n.', zh: ['丙'] }] }), 'v. 甲；乙　n. 丙');
+  // a meaning merged away from the screen (zhAll) still keeps that word out of the choices
+  cards[5].zhAll = ['決定', '判定'];
+  cards[13].senses = [{ pos: 'v.', zh: ['判定'] }];
+  for (let k = 0; k < 50; k++) {
+    const opts = pickOptions(cards[5], 'recog', { cards, states: {}, rng });
+    assert.ok(!opts.some((o) => o.id === 13));
+  }
 });
 
 test('options: same part of speech preferred; cloze uses authored distractors; mature cards get a look-alike', () => {
@@ -431,6 +438,8 @@ test('drill: meaning only; a word that differs only in part of speech is never a
   assert.equal(meaningOverlap({ senses: s('v.', ['注意到']) }, { senses: s('v.', ['注意']) }), true);
   assert.equal(meaningOverlap({ senses: s('adj.', ['（口語）非常好的']) }, { senses: s('adj.', ['非常好']) }), true);
   assert.equal(meaningOverlap({ senses: s('n.', ['會議、大會']) }, { senses: s('n.', ['大會']) }), true);
+  // shorter meanings on screen: the merged-away near-synonyms (zhAll) still count
+  assert.equal(meaningOverlap({ senses: s('adj.', ['粗魯的']), zhAll: ['粗魯的', '粗暴的'] }, { senses: s('adj.', ['粗暴的']) }), true);
   assert.deepEqual(meaningClusters([care, careful, careless, carelessly]).map((cl) => cl.map((c) => c.w)), [['care', 'careful'], ['careless', 'carelessly']]);
   assert.equal(zhLabel(care), '關心；在意；照料；小心');
   assert.equal(zhLabel({ senses: [{ pos: 'v.', zh: ['支持'] }, { pos: 'n.', zh: ['支持', '撫養'] }] }), '支持；撫養');

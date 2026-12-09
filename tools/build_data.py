@@ -6,12 +6,17 @@ python tools/build_data.py            (run from app/)
 - Fixes the known errors listed at the end of 統測高頻40課單字.md; each fixed card carries `fix` with a note.
 - `conf`: look-alike words (edit distance <= 2, both >= 5 letters, similarity >= 0.75).
 - `fam`: the subset of `conf` that shares a root (e.g. advice/advise, accuracy/accurate).
+- Shorter meanings: private/meanings_simplify.txt replaces the senses of the words it lists (near-synonyms such as
+  粗魯的/粗暴的 merged into one, different meanings kept), and the same Chinese under two parts of speech becomes one
+  sense ((v.) 治療 (n.) 治療 -> (v. n.) 治療). `zhAll` keeps every meaning, old and new, whenever it differs from what is
+  shown: the app checks it so that no wrong choice shares a meaning with the answer.
 """
 import csv, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CSV = os.path.join(HERE, '..', '..', '統測高頻40課單字.csv')
 OUT = os.path.join(HERE, '..', '..', 'private', 'build', 'cards.json')  # private: never inside the public repo
+SIMPLIFY = os.path.join(HERE, '..', '..', 'private', 'meanings_simplify.txt')
 
 
 # Source errors, corrected here and noted on the card (the original files stay untouched).
@@ -48,6 +53,52 @@ def parse_senses(text):
 def read_rows(path=CSV):
     with open(path, encoding='utf-8-sig') as f:
         return list(csv.DictReader(f))
+
+
+def read_simplify(path=SIMPLIFY):
+    """'word|(v. n.) 計劃' lines -> {'word': senses}; '#' starts a comment."""
+    table = {}
+    if not os.path.exists(path):
+        return table
+    with open(path, encoding='utf-8') as f:
+        for n, line in enumerate(f, 1):
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            w, _, text = line.partition('|')
+            w = w.strip()
+            if not text or w in table:
+                raise ValueError(f'{path}:{n}: bad or repeated line: {line!r}')
+            table[w] = parse_senses(text)
+    return table
+
+
+def merge_same(senses):
+    """The same Chinese under two parts of speech becomes one sense: (v.) 治療 (n.) 治療 -> (v. n.) 治療."""
+    out = []
+    for s in senses:
+        for o in out:
+            if o['zh'] == s['zh']:
+                o['pos'] = ' '.join(dict.fromkeys(o['pos'].split() + s['pos'].split()))
+                break
+        else:
+            out.append({'pos': s['pos'], 'zh': list(s['zh'])})
+    return out
+
+
+def simplify(cards, table):
+    by = {c['w']: c for c in cards}
+    unknown = sorted(set(table) - set(by))
+    if unknown:
+        raise ValueError(f'meanings_simplify.txt lists words that are not cards: {unknown}')
+    for c in cards:
+        full = list(dict.fromkeys(z for s in c['senses'] for z in s['zh']))
+        c['senses'] = merge_same(table.get(c['w'], c['senses']))
+        shown = list(dict.fromkeys(z for s in c['senses'] for z in s['zh']))
+        every = list(dict.fromkeys(full + shown))
+        if every != shown:
+            c['zhAll'] = every
+    return cards
 
 
 def lev(a, b):
@@ -113,13 +164,14 @@ def build(rows):
 
 
 def main():
-    cards = build(read_rows())
+    cards = simplify(build(read_rows()), read_simplify())
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(cards, f, ensure_ascii=False, separators=(',', ':'))
     pairs = sum(len(c['conf']) for c in cards) // 2
     fam = sum(len(c['fam']) for c in cards) // 2
-    print(f'{len(cards)} cards from {sum(len(c["src"]) for c in cards)} rows; {pairs} look-alike pairs ({fam} same-root) -> {OUT}')
+    print(f'{len(cards)} cards from {sum(len(c["src"]) for c in cards)} rows; {pairs} look-alike pairs ({fam} same-root);'
+          f' {sum("zhAll" in c for c in cards)} with shorter meanings -> {OUT}')
 
 
 if __name__ == '__main__':

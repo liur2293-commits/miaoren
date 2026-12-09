@@ -147,9 +147,8 @@ def build(cards, review):
     if APART_SHARED_MEANING:                          # near-synonyms outside the family
         by_zh = defaultdict(set)
         for c in cards:
-            for s in c['senses']:
-                for z in s['zh']:
-                    by_zh[z].add(c['w'])
+            for z in c.get('zhAll') or [z for s in c['senses'] for z in s['zh']]:   # every meaning, not only the shorter ones shown
+                by_zh[z].add(c['w'])
         for z, ws in by_zh.items():
             ws = sorted(ws)
             for i, a in enumerate(ws):

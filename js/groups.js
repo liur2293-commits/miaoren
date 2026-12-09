@@ -72,7 +72,7 @@ const items = (z) => z.split('、');
 export const sameMeaning = (a, b) => items(a).some((x) => items(b).includes(x));
 
 // the Chinese meanings of a card as short items, notes in brackets dropped and a final 的/地 cut: 小心的 -> 小心
-const zhItems = (c) => [...new Set(c.senses.flatMap((s) => s.zh).flatMap((z) => z.replace(/[（(][^）)]*[）)]/g, '').split(/[、，,；;／/]/))
+const zhItems = (c) => [...new Set((c.zhAll || c.senses.flatMap((s) => s.zh)).flatMap((z) => z.replace(/[（(][^）)]*[）)]/g, '').split(/[、，,；;／/]/))
   .map((z) => z.trim()).filter(Boolean).map((z) => (z.length > 1 ? z.replace(/[的地]$/, '') : z)))];
 /**
  * Two words share a meaning, whatever their parts of speech (care 小心 / careful 小心的, notice 注意 / note 注意到): either

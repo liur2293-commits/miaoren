@@ -41,7 +41,7 @@ def load():
 
 def check(cards, ents):
     by_w = {c['w']: c for c in cards}
-    zh = {c['id']: {z for s in c['senses'] for z in s['zh']} for c in cards}
+    zh = {c['id']: set(c.get('zhAll') or [z for s in c['senses'] for z in s['zh']]) for c in cards}
     tags = {c['id']: {t.strip('.') for s in c['senses'] for t in s['pos'].split()} for c in cards}
     errors, warns, seen = [], [], {}
     texts, cds = {}, {}

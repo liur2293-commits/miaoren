@@ -1,19 +1,20 @@
 // Pick the four answer choices. Never offer a word whose Chinese meaning overlaps the answer's (no question with two right answers).
-import { variants } from './sent.js?v=mxg5ow1h';
+import { variants } from './sent.js?v=mxg76g1r';
+import { meaningOverlap } from './groups.js?v=mxg76g1r';
 export const MATURE_DAYS = 21;
 
 export function meaningLabel(card) {
   return card.senses.map((s) => `${s.pos} ${s.zh.join('；')}`).join('　');
 }
 
-const zhSet = (card) => new Set(card.senses.flatMap((s) => s.zh));
 const mainPos = (card) => card.senses[0].pos.split(' ')[0];
 
-export function overlaps(a, b) {
-  const A = zhSet(a);
-  for (const z of zhSet(b)) if (A.has(z)) return true;
-  return false;
-}
+/**
+ * Whether two words share a Chinese meaning, so that both would be right answers. Uses every meaning (zhAll, including the
+ * near-synonyms merged away from the shorter meanings on screen) and also catches 小心 / 小心的 and 交通 / 交通工具:
+ * the learner ignores parts of speech, as the exam does.
+ */
+export const overlaps = meaningOverlap;
 
 function shuffle(arr, rng) {
   const a = arr.slice();
