@@ -1,7 +1,7 @@
 // Thin wrapper over ts-fsrs. Same-day repeats are handled by the session, so FSRS short-term steps are off.
 // A new card or a lapse comes back on the next study day at the latest (successive relearning).
-import { fsrs, createEmptyCard, State } from './vendor/ts-fsrs.mjs?v=mxex1qfr';
-import { nextBoundary } from './day.js?v=mxex1qfr';
+import { fsrs, createEmptyCard, State } from './vendor/ts-fsrs.mjs?v=mxg5ow1h';
+import { nextBoundary } from './day.js?v=mxg5ow1h';
 
 const schedulers = new Map();
 function scheduler(retention) {
