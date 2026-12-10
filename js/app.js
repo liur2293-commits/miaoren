@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxhn67wr';
-import { decryptBundle } from './crypto.js?v=mxhn67wr';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxhn67wr';
-import { createSession } from './session.js?v=mxhn67wr';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxhn67wr';
-import { sfx } from './sfx.js?v=mxhn67wr';
-import { voice } from './audio.js?v=mxhn67wr';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhn67wr';
-import { meaningLabel, pickOptions } from './options.js?v=mxhn67wr';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhn67wr';
-import { motion } from './motion.js?v=mxhn67wr';
-import { playIntro } from './intro.js?v=mxhn67wr';
-import { variants, sentKey } from './sent.js?v=mxhn67wr';
-import { judgeTyped } from './typed.js?v=mxhn67wr';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhn67wr';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhn67wr';
+import { createStore } from './store.js?v=mxhnitjr';
+import { decryptBundle } from './crypto.js?v=mxhnitjr';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxhnitjr';
+import { createSession } from './session.js?v=mxhnitjr';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxhnitjr';
+import { sfx } from './sfx.js?v=mxhnitjr';
+import { voice } from './audio.js?v=mxhnitjr';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhnitjr';
+import { meaningLabel, pickOptions } from './options.js?v=mxhnitjr';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhnitjr';
+import { motion } from './motion.js?v=mxhnitjr';
+import { playIntro } from './intro.js?v=mxhnitjr';
+import { variants, sentKey } from './sent.js?v=mxhnitjr';
+import { judgeTyped } from './typed.js?v=mxhnitjr';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhnitjr';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhnitjr';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -51,7 +51,9 @@ function etyHtml(card) {
   const e = card.ety;
   if (!e) return '';
   const head = e.k === '拆' ? '詞源' : e.k === '單' ? '詞源：無可靠詞根拆解' : '詞源：來源不明';
-  return `<div class="family ety"><div class="small muted">${head}</div>${e.x ? `<div class="ety-x">${esc(e.x)}</div>` : ''}</div>`;
+  // a derived word also shows where its stem comes from: appropriately -> appropriate -> Latin ad- + proprius
+  const stems = (e.s || []).map((t) => `<div class="ety-s"><b>${esc(t.w)}</b>${t.k === '拆' ? '' : t.k === '單' ? '<span class="small muted">（無可靠詞根拆解）</span>' : '<span class="small muted">（來源不明）</span>'}：${esc(t.x)}</div>`).join('');
+  return `<div class="family ety"><div class="small muted">${head}</div>${e.x ? `<div class="ety-x">${esc(e.x)}</div>` : ''}${stems}</div>`;
 }
 /** The word with the part it does not share with the family's base in bold: creat<b>ivity</b>, <b>un</b>fortun<b>ately</b>. */
 function affixHtml(w, base) {

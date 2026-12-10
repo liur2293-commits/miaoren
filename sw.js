@@ -1,11 +1,11 @@
 // Offline support: the app shell is cached on install; the word bundle is refreshed from the network when possible;
 // recordings are cached the first time they play.
-const SHELL = 'miaoren-shell-mxhn67wr';
+const SHELL = 'miaoren-shell-mxhnitjr';
 const AUDIO = 'miaoren-audio-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js?v=mxhn67wr', 'js/store.js?v=mxhn67wr', 'js/crypto.js?v=mxhn67wr', 'js/queue.js?v=mxhn67wr', 'js/session.js?v=mxhn67wr', 'js/day.js?v=mxhn67wr', 'js/fsrs-wrap.js?v=mxhn67wr',
-  'js/grade.js?v=mxhn67wr', 'js/options.js?v=mxhn67wr', 'js/sfx.js?v=mxhn67wr', 'js/haptics.js?v=mxhn67wr', 'js/audio.js?v=mxhn67wr', 'js/motion.js?v=mxhn67wr', 'js/intro.js?v=mxhn67wr', 'js/sent.js?v=mxhn67wr', 'js/groups.js?v=mxhn67wr', 'js/reading.js?v=mxhn67wr', 'js/vendor/ts-fsrs.mjs?v=mxhn67wr', 'js/vendor/gsap.min.js?v=mxhn67wr',
+  'js/app.js?v=mxhnitjr', 'js/store.js?v=mxhnitjr', 'js/crypto.js?v=mxhnitjr', 'js/queue.js?v=mxhnitjr', 'js/session.js?v=mxhnitjr', 'js/day.js?v=mxhnitjr', 'js/fsrs-wrap.js?v=mxhnitjr',
+  'js/grade.js?v=mxhnitjr', 'js/options.js?v=mxhnitjr', 'js/sfx.js?v=mxhnitjr', 'js/haptics.js?v=mxhnitjr', 'js/audio.js?v=mxhnitjr', 'js/motion.js?v=mxhnitjr', 'js/intro.js?v=mxhnitjr', 'js/sent.js?v=mxhnitjr', 'js/groups.js?v=mxhnitjr', 'js/reading.js?v=mxhnitjr', 'js/vendor/ts-fsrs.mjs?v=mxhnitjr', 'js/vendor/gsap.min.js?v=mxhnitjr',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
