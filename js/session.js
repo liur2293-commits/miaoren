@@ -1,9 +1,9 @@
 // One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
-import { review } from './fsrs-wrap.js?v=mxhnitjr';
-import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxhnitjr';
-import { pickOptions } from './options.js?v=mxhnitjr';
-import { dayKey } from './day.js?v=mxhnitjr';
-import { variants, nextVariant } from './sent.js?v=mxhnitjr';
+import { review } from './fsrs-wrap.js?v=mxhnrwej';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxhnrwej';
+import { pickOptions } from './options.js?v=mxhnrwej';
+import { dayKey } from './day.js?v=mxhnrwej';
+import { variants, nextVariant } from './sent.js?v=mxhnrwej';
 
 const REVIEWS_PER_NEW = 4;
 
@@ -85,6 +85,8 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
   return {
     stats, rt,
     get remaining() { return list.length - pos; },
+    /** The ids of the next few cards still to come (for fetching their recordings early). */
+    upcoming(n) { const out = []; for (let i = pos; i < list.length && out.length < n; i++) if (!list[i].answered && !out.includes(list[i].id)) out.push(list[i].id); return out; },
     next() {
       while (pos < list.length && list[pos].answered) pos++;
       return pos < list.length ? prepare(list[pos]) : null;

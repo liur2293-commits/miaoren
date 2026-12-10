@@ -610,3 +610,13 @@ test('session: typing the meaning is its own mode; daily and mixed sessions neve
   const d = createSession({ cards, states, queue: { due: [...Array(30).keys()], fresh: [], sweep: [], test: [40, 41, 42] }, settings: base, now: NOW, rng: seeded(5) });
   while ((item = d.next())) { assert.notEqual(item.kind, 'type'); d.answer(item, { correct: true, rtMs: 2000, at: NOW }); }
 });
+
+test('session: upcoming lists the next cards still to answer, each once', () => {
+  const cards = makeCards(20);
+  const s = createSession({ cards, states: {}, queue: { due: [], fresh: [], sweep: [], test: [5, 6, 7, 8, 9] }, settings: base, now: NOW, rng: seeded(2) });
+  const first = s.next();
+  assert.deepEqual(s.upcoming(3), [5, 6, 7]);
+  s.answer(first, { correct: true, rtMs: 1500, at: NOW });
+  s.next();
+  assert.deepEqual(s.upcoming(10), [6, 7, 8, 9]);
+});

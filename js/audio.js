@@ -6,7 +6,8 @@ let map = {};
 // An empty clip: playing it inside the first tap lets iOS play later clips without a tap of their own
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 let unlocked = false;
-let seq = 0;                          // bumps on every new sequence so an older one stops
+let seq = 0;
+const fetched = new Set();           // clips already asked for in this visit                          // bumps on every new sequence so an older one stops
 
 export const voice = {
   /** Call synchronously inside a tap. */
@@ -49,5 +50,15 @@ export const voice = {
   /** key: which of the card's sentences ('s', 's2', 's3'; see sent.js sentKey) */
   playSentence(id, key = 's') { return voice.playSeq(id, [key]); },
   playAll(id, key = 's') { return voice.playSeq(id, ['w', 'w2', key]); },
+  /** Fetch a card's recordings ahead of time, so the first play does not wait on the network
+   *  (an uncached clip took 0.3–2 s to start; a cached one about 20 ms). The service worker keeps them. */
+  prefetch(ids, keys = ['w', 'w2', 's', 's2', 's3']) {
+    for (const id of ids) for (const k of keys) {
+      const f = map[id] && map[id][k];
+      if (!f || fetched.has(f)) continue;
+      fetched.add(f);
+      fetch(base + f).catch(() => fetched.delete(f));
+    }
+  },
   stop() { seq++; if (el) try { el.pause(); } catch { /* ignore */ } },
 };

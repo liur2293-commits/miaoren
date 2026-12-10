@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxhnitjr';
-import { decryptBundle } from './crypto.js?v=mxhnitjr';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxhnitjr';
-import { createSession } from './session.js?v=mxhnitjr';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxhnitjr';
-import { sfx } from './sfx.js?v=mxhnitjr';
-import { voice } from './audio.js?v=mxhnitjr';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhnitjr';
-import { meaningLabel, pickOptions } from './options.js?v=mxhnitjr';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhnitjr';
-import { motion } from './motion.js?v=mxhnitjr';
-import { playIntro } from './intro.js?v=mxhnitjr';
-import { variants, sentKey } from './sent.js?v=mxhnitjr';
-import { judgeTyped } from './typed.js?v=mxhnitjr';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhnitjr';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhnitjr';
+import { createStore } from './store.js?v=mxhnrwej';
+import { decryptBundle } from './crypto.js?v=mxhnrwej';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxhnrwej';
+import { createSession } from './session.js?v=mxhnrwej';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxhnrwej';
+import { sfx } from './sfx.js?v=mxhnrwej';
+import { voice } from './audio.js?v=mxhnrwej';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhnrwej';
+import { meaningLabel, pickOptions } from './options.js?v=mxhnrwej';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhnrwej';
+import { motion } from './motion.js?v=mxhnrwej';
+import { playIntro } from './intro.js?v=mxhnrwej';
+import { variants, sentKey } from './sent.js?v=mxhnrwej';
+import { judgeTyped } from './typed.js?v=mxhnrwej';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhnrwej';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhnrwej';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -324,6 +324,7 @@ function runSession(q, mode = 'daily') {
     voice.stop();
     const item = session.next();
     if (!item) return finish();
+    voice.prefetch(session.upcoming(4));          // this card and the next three
     if (item.kind === 'learn') return showLearn(item);
     if (item.kind === 'type') return showTyped(item);
     showQuestion(item);
