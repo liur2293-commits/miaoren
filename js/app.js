@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxhnwewu';
-import { decryptBundle } from './crypto.js?v=mxhnwewu';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxhnwewu';
-import { createSession } from './session.js?v=mxhnwewu';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxhnwewu';
-import { sfx } from './sfx.js?v=mxhnwewu';
-import { voice } from './audio.js?v=mxhnwewu';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhnwewu';
-import { meaningLabel, pickOptions } from './options.js?v=mxhnwewu';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhnwewu';
-import { motion } from './motion.js?v=mxhnwewu';
-import { playIntro } from './intro.js?v=mxhnwewu';
-import { variants, sentKey } from './sent.js?v=mxhnwewu';
-import { judgeTyped } from './typed.js?v=mxhnwewu';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhnwewu';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhnwewu';
+import { createStore } from './store.js?v=mxhoj01y';
+import { decryptBundle } from './crypto.js?v=mxhoj01y';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxhoj01y';
+import { createSession } from './session.js?v=mxhoj01y';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxhoj01y';
+import { sfx } from './sfx.js?v=mxhoj01y';
+import { voice } from './audio.js?v=mxhoj01y';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhoj01y';
+import { meaningLabel, pickOptions } from './options.js?v=mxhoj01y';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhoj01y';
+import { motion } from './motion.js?v=mxhoj01y';
+import { playIntro } from './intro.js?v=mxhoj01y';
+import { variants, sentKey } from './sent.js?v=mxhoj01y';
+import { judgeTyped } from './typed.js?v=mxhoj01y';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhoj01y';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhoj01y';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -200,6 +200,8 @@ function errorView(msg) {
 function homeView() {
   const q = buildQueue({ cards: S.cards, states: S.states, now: new Date(), settings: S.settings });
   const left = q.due.length + q.sweep.length + q.fresh.length;
+  // fetch the recordings of the first cards today's practice is likely to start with, while the home screen is up
+  voice.prefetch([...q.due.slice(0, 6), ...q.fresh.slice(0, 6)]);
   const done = S.meta.today && S.meta.today.key === today() ? S.meta.today.answered : 0;
   const pct = left + done ? Math.round((done / (done + left)) * 100) : 100;
   const learned = learnedCount();
@@ -324,7 +326,7 @@ function runSession(q, mode = 'daily') {
     voice.stop();
     const item = session.next();
     if (!item) return finish();
-    voice.prefetch(session.upcoming(4));          // this card and the next three
+    voice.prefetch(session.upcoming(8));          // this card and the next seven
     if (item.kind === 'learn') return showLearn(item);
     if (item.kind === 'type') return showTyped(item);
     showQuestion(item);

@@ -51,7 +51,7 @@ export const voice = {
   playSentence(id, key = 's') { return voice.playSeq(id, [key]); },
   playAll(id, key = 's') { return voice.playSeq(id, ['w', 'w2', key]); },
   /** Fetch a card's recordings ahead of time, so the first play does not wait on the network
-   *  (an uncached clip took 0.3–2 s to start; a cached one about 20 ms). The service worker keeps them. */
+   *  (an uncached clip took 0.5–14 s to start; a cached one about 20 ms). The service worker keeps them. */
   prefetch(ids, keys = ['w', 'w2', 's', 's2', 's3']) {
     for (const id of ids) for (const k of keys) {
       const f = map[id] && map[id][k];
