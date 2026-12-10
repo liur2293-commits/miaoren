@@ -1,9 +1,9 @@
 // One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
-import { review } from './fsrs-wrap.js?v=mxg90xe3';
-import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxg90xe3';
-import { pickOptions } from './options.js?v=mxg90xe3';
-import { dayKey } from './day.js?v=mxg90xe3';
-import { variants, nextVariant } from './sent.js?v=mxg90xe3';
+import { review } from './fsrs-wrap.js?v=mxhmwmkf';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxhmwmkf';
+import { pickOptions } from './options.js?v=mxhmwmkf';
+import { dayKey } from './day.js?v=mxhmwmkf';
+import { variants, nextVariant } from './sent.js?v=mxhmwmkf';
 
 const REVIEWS_PER_NEW = 4;
 
@@ -15,7 +15,8 @@ const REVIEWS_PER_NEW = 4;
 export function createSession({ cards, states, queue, settings, now, rng, sentences = {}, rt }) {
   const today = dayKey(now);
   const retention = queue.retention ?? 0.9;
-  rt = rt || { recog: [], context: [], cloze: [] };
+  rt = rt || { recog: [], context: [], cloze: [], type: [] };
+  if (!rt.type) rt.type = [];
   let seq = 0;
   const mk = (id, kind, role) => ({ key: ++seq, id, kind, role, answered: false });
 
@@ -59,25 +60,25 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
     list.splice(Math.min(list.length, pos + gap), 0, item);
   }
 
+  // recog = pick the meaning; type = type a meaning yourself (from 2 days of stability on);
+  // cloze = 統測第一大題: blank in a sentence, four words of one part of speech (from 7 days, needs a sentence)
+  const pick = (ks) => ks[Math.floor(rng() * ks.length)];
   function kindFor(id) {
     const st = states[id] && states[id].s;
-    const has = variants(sentences, id).length > 0;
-    if (!st || !has || st.stability < 7) return 'recog';
-    if (st.stability < 21) return rng() < 0.5 ? 'recog' : 'context';
-    const r = rng();
-    return r < 1 / 3 ? 'recog' : r < 2 / 3 ? 'context' : 'cloze';
+    if (!st || st.stability < 2) return 'recog';
+    const ks = ['recog', 'type'];
+    if (st.stability >= 7 && variants(sentences, id).length) ks.push('cloze');
+    return pick(ks);
   }
 
   function testKind(id) {
-    if (!variants(sentences, id).length) return 'recog';
-    const r = rng();
-    return r < 0.5 ? 'recog' : r < 0.75 ? 'context' : 'cloze';
+    return pick(variants(sentences, id).length ? ['recog', 'type', 'cloze'] : ['recog', 'type']);
   }
 
   function prepare(item) {
     if (item.kind === null) item.kind = item.role === 'test' ? testKind(item.id) : kindFor(item.id);
     if (item.sv === undefined) item.sv = nextVariant(sentences, item.id, states);   // the sentence this card shows now
-    if (item.kind !== 'learn' && !item.options) {
+    if (item.kind !== 'learn' && item.kind !== 'type' && !item.options) {
       item.options = pickOptions(cards[item.id], item.kind, { cards, states, rng, sentences, level, variant: item.sv });
     }
     return item;

@@ -196,7 +196,7 @@ test('session: mixed test asks each card once, wrong answers are not repeated, n
   let item;
   while ((item = s.next())) {
     seen.push(item.id);
-    assert.ok(['recog', 'context', 'cloze'].includes(item.kind));
+    assert.ok(['recog', 'cloze', 'type'].includes(item.kind));
     s.answer(item, { correct: item.id !== 20, rtMs: 1500, at: NOW });
   }
   assert.deepEqual(seen, [3, 10, 20]);
@@ -581,4 +581,20 @@ test('reading blocks render tables and lists', () => {
   assert.equal(blockHtml({ ul: ['x', 'y'] }, id), '<ul><li>x</li><li>y</li></ul>');
   assert.equal(blockHtml({ chat: [['Amy', 'Hi']] }, id), '<div class="r-chat"><p><b>Amy:</b> Hi</p></div>');
   assert.equal(clock(65), '1:05');
+});
+
+import { judgeTyped } from '../js/typed.js';
+test('typed answers: the loose check takes a shared meaningful piece, not fillers or unrelated words', () => {
+  const rough = { senses: [{ pos: 'adj.', zh: ['粗糙的', '粗暴的', '難受的', '粗略的'] }] };
+  const label = { senses: [{ pos: 'n.', zh: ['標籤'] }, { pos: 'v.', zh: ['貼標籤於', '把⋯⋯列為'] }] };
+  const poison = { senses: [{ pos: 'v.', zh: ['下毒'] }, { pos: 'n.', zh: ['毒'] }] };
+  assert.equal(judgeTyped(rough, '粗略').hit, '粗略的');
+  assert.equal(judgeTyped(rough, '很粗糙的').ok, true);
+  assert.equal(judgeTyped(rough, '大概，粗暴').hit, '粗暴的');
+  assert.equal(judgeTyped(rough, '的').ok, false);
+  assert.equal(judgeTyped(rough, '漂亮的').ok, false);
+  assert.equal(judgeTyped(rough, '').ok, false);
+  assert.equal(judgeTyped(label, '列為').ok, true);
+  assert.equal(judgeTyped(poison, '毒藥').ok, true);
+  assert.equal(judgeTyped(poison, '醫生').ok, false);
 });

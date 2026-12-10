@@ -1,5 +1,5 @@
 // Turn an answer into an FSRS rating. Speed matters: a right but slow answer comes back sooner.
-export const DEFAULT_MEDIAN = { recog: 2500, context: 3500, cloze: 6000 };
+export const DEFAULT_MEDIAN = { recog: 2500, context: 3500, cloze: 6000, type: 9000 };
 
 /**
  * @returns {1|2|3|4} 1 Again (wrong), 2 Hard (slow), 3 Good, 4 Easy (very fast, only after 3 reviews)

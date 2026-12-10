@@ -120,6 +120,14 @@ mark { background: var(--mark-soft); color: var(--mark); border-radius: 4px; pad
 .fam-row .en b { color: var(--mark); font-weight: 700; }
 .fam-row .pos { font: 700 0.75rem var(--f-en); color: var(--muted); min-width: 2.6em; }
 .fam-row.me .en { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+/* typed answer */
+.typed { display: flex; gap: 10px; }
+.typed-in { flex: 1; min-width: 0; min-height: 52px; font-size: 1.15rem; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--sheet); color: var(--ink); font-family: var(--f-zh); }
+.typed-in:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+/* which sense a sentence uses, and the word's etymology */
+.sense-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.82rem; color: var(--ink); }
+.sense-tag .muted { margin-left: 2px; }
+.ety-x { font-size: 0.98rem; line-height: 1.55; }
 .fb { border-left: 4px solid var(--ok); padding: 4px 0 4px 14px; display: flex; flex-direction: column; gap: 6px; }
 .fb.bad { border-color: var(--mark); }
 .fb-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }

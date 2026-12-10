@@ -1,18 +1,19 @@
-import { createStore } from './store.js?v=mxg90xe3';
-import { decryptBundle } from './crypto.js?v=mxg90xe3';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxg90xe3';
-import { createSession } from './session.js?v=mxg90xe3';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxg90xe3';
-import { sfx } from './sfx.js?v=mxg90xe3';
-import { voice } from './audio.js?v=mxg90xe3';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxg90xe3';
-import { meaningLabel, pickOptions } from './options.js?v=mxg90xe3';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxg90xe3';
-import { motion } from './motion.js?v=mxg90xe3';
-import { playIntro } from './intro.js?v=mxg90xe3';
-import { variants, sentKey } from './sent.js?v=mxg90xe3';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxg90xe3';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxg90xe3';
+import { createStore } from './store.js?v=mxhmwmkf';
+import { decryptBundle } from './crypto.js?v=mxhmwmkf';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxhmwmkf';
+import { createSession } from './session.js?v=mxhmwmkf';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxhmwmkf';
+import { sfx } from './sfx.js?v=mxhmwmkf';
+import { voice } from './audio.js?v=mxhmwmkf';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhmwmkf';
+import { meaningLabel, pickOptions } from './options.js?v=mxhmwmkf';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhmwmkf';
+import { motion } from './motion.js?v=mxhmwmkf';
+import { playIntro } from './intro.js?v=mxhmwmkf';
+import { variants, sentKey } from './sent.js?v=mxhmwmkf';
+import { judgeTyped } from './typed.js?v=mxhmwmkf';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhmwmkf';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhmwmkf';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -36,8 +37,21 @@ const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matche
 function markSentence(s, t, mode) {
   const safe = esc(s);
   const re = new RegExp(`\\b(${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i');
-  if (!re.test(safe)) return safe;
-  return safe.replace(re, mode === 'blank' ? '<span class="blank" aria-label="空格"></span>' : '<mark>$1</mark>');
+  if (mode !== 'blank' || !re.test(safe)) return safe;      // no colour on the word: the learner puts it back into the sentence himself
+  return safe.replace(re, '<span class="blank" aria-label="空格"></span>');
+}
+/** Which of the card's senses this sentence uses: 此句＝粗略的. A '*' label is a use the card does not list. */
+function senseTag(v) {
+  if (!v || !v.sn) return '';
+  const extra = v.sn.startsWith('*');
+  return `<span class="sense-tag">此句＝${esc(extra ? v.sn.slice(1) : v.sn)}${extra ? '<span class="muted">（卡片沒列的用法）</span>' : ''}</span>`;
+}
+/** Where the word comes from (checked against Wiktionary). k: 拆 = split into parts, 單 = no reliable split, 不明 = origin unknown. */
+function etyHtml(card) {
+  const e = card.ety;
+  if (!e) return '';
+  const head = e.k === '拆' ? '詞源' : e.k === '單' ? '詞源：無可靠詞根拆解' : '詞源：來源不明';
+  return `<div class="family ety"><div class="small muted">${head}</div>${e.x ? `<div class="ety-x">${esc(e.x)}</div>` : ''}</div>`;
 }
 /** The word with the part it does not share with the family's base in bold: creat<b>ivity</b>, <b>un</b>fortun<b>ately</b>. */
 function affixHtml(w, base) {
@@ -106,6 +120,7 @@ async function boot() {
   S.states = (await store.getStates()) || {};
   S.meta = (await store.getKV('meta')) || {};
   S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] };
+  if (!S.meta.rt.type) S.meta.rt.type = [];
   if (!S.meta.rtWhole) { S.meta.rt.recog = []; S.meta.rtWhole = true; }   // older recognition times stopped at "想到了", not at the answer
   applySettings();
 
@@ -306,6 +321,7 @@ function runSession(q, mode = 'daily') {
     const item = session.next();
     if (!item) return finish();
     if (item.kind === 'learn') return showLearn(item);
+    if (item.kind === 'type') return showTyped(item);
     showQuestion(item);
   }
 
@@ -326,11 +342,13 @@ function runSession(q, mode = 'daily') {
       const vs = variants(S.sentences, item.id), first = (item.sv || 0) % vs.length;
       vs.forEach((_, k) => {
         const i = (first + k) % vs.length, v = vs[i];
-        const s = h('div', 'sentence', `${markSentence(v.s, v.t)}<div class="small muted" style="font-family:var(--f-zh)">${esc(v.zh)}</div>`);
+        const s = h('div', 'sentence', `${markSentence(v.s, v.t)}<div class="small muted" style="font-family:var(--f-zh)">${esc(v.zh)}${senseTag(v)}</div>`);
         s.dataset.say = 's'; s.dataset.sk = sentKey(i);
         stage.append(s);
       });
     }
+    const eHtml = etyHtml(card);
+    if (eHtml) stage.append(h('div', null, eHtml).firstChild);
     const famHtml = familyHtml(card);
     if (famHtml) stage.append(h('div', null, famHtml).firstChild);
     const rtHtml = rootHtml(card, roots(), isLearned);
@@ -343,17 +361,86 @@ function runSession(q, mode = 'daily') {
     if (S.settings.speak !== 'off') voice.playAll(item.id, sk);
   }
 
+  /** Only the English word: the learner types a Chinese meaning. The loose check can be overruled before it counts. */
+  function showTyped(item) {
+    const card = S.cards[item.id], sk = skOf(item);
+    stage.replaceChildren();
+    const prompt = h('div', 'prompt', `<span class="kind">打出這個字的中文意思（意思相近就算，可以打多個，用逗號隔開）</span><div class="word">${esc(card.w)}</div>`);
+    const timer = h('div', 'timer', '<i></i>');
+    say = { id: item.id, ask: true, kind: item.kind, sk };
+    stage.append(prompt, timer);
+    if (S.settings.speak === 'before') voice.playWord(item.id);
+    const t0 = performance.now();
+    let raf = 0, over = false;
+    const limit = 2 * (median(S.meta.rt.type || []) ?? DEFAULT_MEDIAN.type);
+    const tick = () => { const e = performance.now() - t0; timer.firstChild.style.width = `${Math.min(100, (e / limit) * 100)}%`; if (!over && e < limit) raf = requestAnimationFrame(tick); };
+    if (!reduceMotion()) raf = requestAnimationFrame(tick);
+    const form = h('form', 'typed');
+    const input = h('input', 'typed-in');
+    Object.assign(input, { type: 'text', autocomplete: 'off', placeholder: '例如：粗略的', enterKeyHint: 'done' });
+    input.setAttribute('lang', 'zh-Hant');
+    input.setAttribute('aria-label', '中文意思');
+    const send = h('button', 'btn primary', '送出');
+    send.type = 'submit';
+    form.append(input, send);
+    const idk = tapLabel('btn ghost small idk', '想不起來', () => submit(true), { haptic: controlHaptic(S.settings.haptics) });
+    stage.append(form, idk);
+    motion.enter(prompt);
+    setTimeout(() => input.focus(), 50);
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(false); });
+
+    function submit(giveUp) {
+      if (over) return;
+      const text = input.value.trim();
+      if (!giveUp && !text) { input.focus(); return; }
+      over = true; cancelAnimationFrame(raf);
+      const rtMs = performance.now() - t0;
+      input.disabled = true; send.remove(); idk.remove();
+      if (giveUp) return commit(false, true, rtMs, '');
+      const j = judgeTyped(card, text);
+      if (j.ok) return commit(true, false, rtMs, text, j.hit);
+      // judged wrong: show the meanings and let the learner overrule before it is saved
+      const box = h('div', 'fb bad');
+      box.append(h('div', 'fb-head', '<b>看起來不太對</b><span class="small muted">比對的是卡片上的中文，同義的說法可能比對不到</span>'));
+      box.append(h('div', null, `你打的：${esc(text)}`));
+      box.append(h('div', null, `<b class="en">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
+      const row = h('div', 'row');
+      row.append(
+        tapLabel('btn', '我其實答對了', () => { box.remove(); commit(true, false, rtMs, text, null, true); }, { haptic: controlHaptic(S.settings.haptics) }),
+        tapLabel('btn primary', '算錯，繼續', () => { box.remove(); commit(false, false, rtMs, text); }, { haptic: controlHaptic(S.settings.haptics) }),
+      );
+      box.append(row);
+      stage.append(box);
+      motion.feedback(box);
+    }
+
+    function commit(correct, unsure, rtMs, text, hit = null, overruled = false) {
+      const res = session.answer(item, { correct, rtMs, at: new Date(), unsure });
+      if (!res) return;
+      res.unsure = unsure;
+      if (text) res.log.typed = text;
+      if (overruled) res.log.over = true;
+      answeredCount++; setProgress(); noteActivity();
+      persist(item.id, res.log);
+      if (correct) { if (res.combo >= 3) sfx.combo(res.combo); else sfx.correct(); motion.correct(stage, input); }
+      else if (unsure) sfx.tap();
+      else { sfx.wrong(); motion.wrong(stage, input); }
+      setCombo(res.combo);
+      if (S.settings.speak === 'after') { if (correct && S.settings.autoNext) voice.playWord(item.id); else voice.playAll(item.id, sk); }
+      item.typed = text ? { text, hit, overruled } : null;
+      feedback(item, res, null, rtMs, null);
+    }
+  }
+
   function showQuestion(item) {
     const card = S.cards[item.id], sen = sentOf(item), sk = skOf(item);
     stage.replaceChildren();
     const think = S.settings.mode === 'think' && item.kind === 'recog';
     let prompt;
     if (item.kind === 'recog') prompt = h('div', 'prompt', `<span class="kind">這個字是什麼意思？</span><div class="word">${esc(card.w)}</div>`);
-    else if (item.kind === 'context') prompt = h('div', 'prompt', `<span class="kind">句子裡標出來的字是什麼意思？</span><div class="sentence">${markSentence(sen.s, sen.t)}</div>`);
-    else prompt = h('div', 'prompt', `<span class="kind">選出最適合填入空格的字</span><div class="sentence">${markSentence(sen.s, sen.t, 'blank')}</div>`);
+    else prompt = h('div', 'prompt', `<span class="kind">選出最適合填入空格的字${sen.t.toLowerCase() !== card.w.toLowerCase() ? '（選項是原形，空格要的是變化後的形式）' : ''}</span><div class="sentence">${markSentence(sen.s, sen.t, 'blank')}</div>`);
     const timer = h('div', 'timer', '<i></i>');
     say = { id: item.id, ask: true, kind: item.kind, sk };
-    if (item.kind === 'context') prompt.querySelector('.sentence').dataset.say = 's';
     stage.append(prompt, timer);
     if (S.settings.speak === 'before' && item.kind === 'recog') voice.playWord(item.id);
 
@@ -421,9 +508,12 @@ function runSession(q, mode = 'daily') {
       : item.role === 'test' ? '記下來了，考完會列出來' : res.unsure ? '沒關係，看一下答案，等一下再考一次' : speedLabel(false, res.rating);
     fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : res.unsure ? '想不起來' : '答錯'}</b>${res.unsure ? '' : `<span class="num">${(rtMs / 1000).toFixed(1)} 秒</span>${split ? `<span class="small muted">想 ${(split.think / 1000).toFixed(1)}＋選 ${(split.pick / 1000).toFixed(1)}</span>` : ''}`}<span class="small muted">${note}</span>`));
     if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en" data-say="w">${esc(card.w)}</b>　${esc(meaningLabel(card))}`));
-    if (sen && (item.kind !== 'context' || !res.correct)) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
-    if (sen) fb.append(h('div', 'small muted', esc(sen.zh)));
+    if (item.typed) fb.append(h('div', 'small', `你打的：${esc(item.typed.text)}${item.typed.hit ? `　（對到「${esc(item.typed.hit)}」）` : item.typed.overruled ? '　（你判定為答對）' : ''}`));
+    if (sen) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
+    if (sen) fb.append(h('div', 'small muted', esc(sen.zh) + senseTag(sen)));
     fb.querySelectorAll(':scope > .en, :scope > .small.muted').forEach((n) => { n.dataset.say = 's'; });
+    const eHtml = etyHtml(card);
+    if (eHtml) fb.append(h('div', null, eHtml).firstChild);
     if (!res.correct && chosen) {
       const other = S.cards[chosen.id];
       const look = card.conf.includes(chosen.id);
@@ -1092,7 +1182,9 @@ function backupView() {
     try {
       const n = await store.importBackup(await file.text());
       S.states = await store.getStates(); S.settings = { ...DEFAULTS, ...(await store.getSettings()) };
-      S.meta = (await store.getKV('meta')) || {}; S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] }; if (!S.meta.rtWhole) { S.meta.rt.recog = []; S.meta.rtWhole = true; }
+      S.meta = (await store.getKV('meta')) || {}; S.meta.rt = S.meta.rt || { recog: [], context: [], cloze: [] };
+      if (!S.meta.rt.type) S.meta.rt.type = [];
+      if (!S.meta.rtWhole) { S.meta.rt.recog = []; S.meta.rtWhole = true; }
       applySettings(); toast(`已匯入 ${n} 個字的進度`); location.hash = ''; route();
     } catch (e) { toast(e.message || '匯入失敗'); }
   });

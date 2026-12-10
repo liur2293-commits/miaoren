@@ -17,12 +17,18 @@ if (!pw) { console.error('Set MIAOREN_PW to the password.'); process.exit(2); }
 const gpath = join(priv, 'build', 'groups.json');
 const groups = existsSync(gpath) ? JSON.parse(readFileSync(gpath, 'utf8')) : {};
 // families replace the old automatic same-root list (fam); g/gi order new words, apart/cat keep interfering words on different days
-const cards = JSON.parse(readFileSync(join(priv, 'build', 'cards.json'), 'utf8')).map(({ src, ...c }) => ({ ...c, ...(groups[c.id] || {}) }));
+// ety[card id] = { k: '拆'|'單'|'不明', x: Chinese explanation } from ../private/build/etym.json (Wiktionary-checked)
+const epath = join(priv, 'build', 'etym.json');
+const ety = existsSync(epath) ? JSON.parse(readFileSync(epath, 'utf8')) : {};
+const cards = JSON.parse(readFileSync(join(priv, 'build', 'cards.json'), 'utf8')).map(({ src, ...c }) => ({ ...c, ...(groups[c.id] || {}), ...(ety[c.id] ? { ety: ety[c.id] } : {}) }));
 if (Object.keys(groups).length && Object.keys(groups).length !== cards.length) throw new Error('groups.json does not match cards.json: run tools/build_groups.py');
 // sentences[id] = [first, second, third]: the app shows them in turn
 const sentences = {};
 const read = (dir) => (existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith('.json')).sort() : []).flatMap((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
-const put = (e, v) => { (sentences[e.id] = sentences[e.id] || [])[v] = { s: e.s, t: e.t, zh: e.zh, cd: e.cd }; };
+// sn = which sense of the card this sentence uses ('*' prefix: a sense the card does not list), from ../private/build/sense-labels.json
+const spath = join(priv, 'build', 'sense-labels.json');
+const senses = existsSync(spath) ? JSON.parse(readFileSync(spath, 'utf8')) : {};
+const put = (e, v) => { const sn = senses[`${e.id}|${v}`]; (sentences[e.id] = sentences[e.id] || [])[v] = { s: e.s, t: e.t, zh: e.zh, cd: e.cd, ...(sn ? { sn } : {}) }; };
 for (const e of read(join(priv, 'sentences'))) put(e, 0);
 for (const e of read(join(priv, 'sentences-extra'))) { if (e.v === 1 || e.v === 2) put(e, e.v); }
 for (const id of Object.keys(sentences)) sentences[id] = sentences[id].filter(Boolean);

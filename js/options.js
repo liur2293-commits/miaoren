@@ -1,6 +1,6 @@
 // Pick the four answer choices. Never offer a word whose Chinese meaning overlaps the answer's (no question with two right answers).
-import { variants } from './sent.js?v=mxg90xe3';
-import { meaningOverlap } from './groups.js?v=mxg90xe3';
+import { variants } from './sent.js?v=mxhmwmkf';
+import { meaningOverlap } from './groups.js?v=mxhmwmkf';
 export const MATURE_DAYS = 21;
 
 export function meaningLabel(card) {
@@ -34,7 +34,7 @@ const gap = (a, b) => (a === b ? 0 : a && b ? 1 : 3);      // known vs never met
 
 /**
  * @param {object} card                    the answer card
- * @param {'recog'|'context'|'cloze'} kind  recog/context show meanings; cloze shows English words
+ * @param {'recog'|'cloze'} kind  recog shows meanings; cloze shows English words
  * @param {{cards: object[], states: object, rng: () => number, sentences?: object, level?: (id: number) => number, variant?: number}} ctx
  *        variant: which of the card's sentences a cloze question shows (its own authored wrong words go with it)
  * @returns {{id: number, label: string}[]} four options in random order, the answer among them once
