@@ -1,11 +1,11 @@
 // Offline support: the app shell is cached on install; the word bundle is refreshed from the network when possible;
 // recordings are cached the first time they play.
-const SHELL = 'miaoren-shell-mxhnrwej';
+const SHELL = 'miaoren-shell-mxhnwewu';
 const AUDIO = 'miaoren-audio-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js?v=mxhnrwej', 'js/store.js?v=mxhnrwej', 'js/crypto.js?v=mxhnrwej', 'js/queue.js?v=mxhnrwej', 'js/session.js?v=mxhnrwej', 'js/day.js?v=mxhnrwej', 'js/fsrs-wrap.js?v=mxhnrwej',
-  'js/grade.js?v=mxhnrwej', 'js/options.js?v=mxhnrwej', 'js/sfx.js?v=mxhnrwej', 'js/haptics.js?v=mxhnrwej', 'js/audio.js?v=mxhnrwej', 'js/motion.js?v=mxhnrwej', 'js/intro.js?v=mxhnrwej', 'js/sent.js?v=mxhnrwej', 'js/groups.js?v=mxhnrwej', 'js/reading.js?v=mxhnrwej', 'js/vendor/ts-fsrs.mjs?v=mxhnrwej', 'js/vendor/gsap.min.js?v=mxhnrwej',
+  'js/app.js?v=mxhnwewu', 'js/store.js?v=mxhnwewu', 'js/crypto.js?v=mxhnwewu', 'js/queue.js?v=mxhnwewu', 'js/session.js?v=mxhnwewu', 'js/day.js?v=mxhnwewu', 'js/fsrs-wrap.js?v=mxhnwewu',
+  'js/grade.js?v=mxhnwewu', 'js/options.js?v=mxhnwewu', 'js/sfx.js?v=mxhnwewu', 'js/haptics.js?v=mxhnwewu', 'js/audio.js?v=mxhnwewu', 'js/motion.js?v=mxhnwewu', 'js/intro.js?v=mxhnwewu', 'js/sent.js?v=mxhnwewu', 'js/groups.js?v=mxhnwewu', 'js/reading.js?v=mxhnwewu', 'js/vendor/ts-fsrs.mjs?v=mxhnwewu', 'js/vendor/gsap.min.js?v=mxhnwewu',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
@@ -27,10 +27,12 @@ async function audio(req) {
   const key = req.url;
   let full = await c.match(key);
   if (!full) {
-    const r = await fetch(key);                             // no Range header: the whole file, status 200
+    // Skip the browser's HTTP cache: it can hold a partial copy from earlier range requests and answer
+    // with 206 even without a Range header (seen in Chrome), which the cache refuses to store.
+    const r = await fetch(key, { cache: 'no-store' });
     if (!r.ok) return r;
-    await c.put(key, r.clone()).catch(() => {});
-    full = r;
+    full = new Response(await r.blob(), { status: 200, headers: { 'Content-Type': r.headers.get('Content-Type') || 'audio/mpeg' } });
+    await c.put(key, full.clone()).catch(() => {});
   }
   const range = req.headers.get('range');
   const m = range && /bytes=(\d*)-(\d*)/.exec(range);
