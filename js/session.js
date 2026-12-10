@@ -1,9 +1,9 @@
 // One practice session: serves cards in order, re-asks misses a few cards later, and turns answers into FSRS updates.
-import { review } from './fsrs-wrap.js?v=mxhmwmkf';
-import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxhmwmkf';
-import { pickOptions } from './options.js?v=mxhmwmkf';
-import { dayKey } from './day.js?v=mxhmwmkf';
-import { variants, nextVariant } from './sent.js?v=mxhmwmkf';
+import { review } from './fsrs-wrap.js?v=mxhn67wr';
+import { grade, median, DEFAULT_MEDIAN } from './grade.js?v=mxhn67wr';
+import { pickOptions } from './options.js?v=mxhn67wr';
+import { dayKey } from './day.js?v=mxhn67wr';
+import { variants, nextVariant } from './sent.js?v=mxhn67wr';
 
 const REVIEWS_PER_NEW = 4;
 
@@ -60,19 +60,17 @@ export function createSession({ cards, states, queue, settings, now, rng, senten
     list.splice(Math.min(list.length, pos + gap), 0, item);
   }
 
-  // recog = pick the meaning; type = type a meaning yourself (from 2 days of stability on);
-  // cloze = 統測第一大題: blank in a sentence, four words of one part of speech (from 7 days, needs a sentence)
-  const pick = (ks) => ks[Math.floor(rng() * ks.length)];
+  // recog = pick the meaning; cloze = 統測第一大題: blank in a sentence, four words of one part of speech
+  // (from 7 days of stability, needs a sentence). Typing the meaning is its own mode (queue.kind = 'type').
   function kindFor(id) {
     const st = states[id] && states[id].s;
-    if (!st || st.stability < 2) return 'recog';
-    const ks = ['recog', 'type'];
-    if (st.stability >= 7 && variants(sentences, id).length) ks.push('cloze');
-    return pick(ks);
+    if (!st || st.stability < 7 || !variants(sentences, id).length) return 'recog';
+    return rng() < 0.5 ? 'recog' : 'cloze';
   }
 
   function testKind(id) {
-    return pick(variants(sentences, id).length ? ['recog', 'type', 'cloze'] : ['recog', 'type']);
+    if (queue.kind) return queue.kind;
+    return variants(sentences, id).length && rng() < 0.5 ? 'cloze' : 'recog';
   }
 
   function prepare(item) {

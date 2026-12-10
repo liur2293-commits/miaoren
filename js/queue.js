@@ -1,5 +1,5 @@
 // Decide what today's practice contains: due reviews, new words, and (in the last 14 days) a sweep of every word.
-import { dayKey, daysBetween, addDays } from './day.js?v=mxhmwmkf';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxhn67wr';
 
 export const SWEEP_DAYS = 14;
 export const BACKLOG_SOFT = 150;   // more due than this: at most 10 new words

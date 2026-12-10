@@ -196,7 +196,7 @@ test('session: mixed test asks each card once, wrong answers are not repeated, n
   let item;
   while ((item = s.next())) {
     seen.push(item.id);
-    assert.ok(['recog', 'cloze', 'type'].includes(item.kind));
+    assert.ok(['recog', 'cloze'].includes(item.kind));
     s.answer(item, { correct: item.id !== 20, rtMs: 1500, at: NOW });
   }
   assert.deepEqual(seen, [3, 10, 20]);
@@ -597,4 +597,16 @@ test('typed answers: the loose check takes a shared meaningful piece, not filler
   assert.equal(judgeTyped(label, '列為').ok, true);
   assert.equal(judgeTyped(poison, '毒藥').ok, true);
   assert.equal(judgeTyped(poison, '醫生').ok, false);
+});
+
+test('session: typing the meaning is its own mode; daily and mixed sessions never ask it', () => {
+  const cards = makeCards(60);
+  const t = createSession({ cards, states: {}, queue: { due: [], fresh: [], sweep: [], test: [1, 2, 3, 4], kind: 'type' }, settings: base, now: NOW, rng: seeded(3) });
+  let item, n = 0;
+  while ((item = t.next())) { assert.equal(item.kind, 'type'); assert.ok(!item.options); t.answer(item, { correct: true, rtMs: 4000, at: NOW }); n++; }
+  assert.equal(n, 4);
+  const states = {};
+  for (let i = 0; i < 30; i++) states[i] = { s: { ...review(null, 3, new Date(2026, 9, 1)), stability: 30 }, m: { first: '2026-10-01' } };
+  const d = createSession({ cards, states, queue: { due: [...Array(30).keys()], fresh: [], sweep: [], test: [40, 41, 42] }, settings: base, now: NOW, rng: seeded(5) });
+  while ((item = d.next())) { assert.notEqual(item.kind, 'type'); d.answer(item, { correct: true, rtMs: 2000, at: NOW }); }
 });

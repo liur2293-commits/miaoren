@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxhmwmkf';
-import { decryptBundle } from './crypto.js?v=mxhmwmkf';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxhmwmkf';
-import { createSession } from './session.js?v=mxhmwmkf';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxhmwmkf';
-import { sfx } from './sfx.js?v=mxhmwmkf';
-import { voice } from './audio.js?v=mxhmwmkf';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhmwmkf';
-import { meaningLabel, pickOptions } from './options.js?v=mxhmwmkf';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhmwmkf';
-import { motion } from './motion.js?v=mxhmwmkf';
-import { playIntro } from './intro.js?v=mxhmwmkf';
-import { variants, sentKey } from './sent.js?v=mxhmwmkf';
-import { judgeTyped } from './typed.js?v=mxhmwmkf';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhmwmkf';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhmwmkf';
+import { createStore } from './store.js?v=mxhn67wr';
+import { decryptBundle } from './crypto.js?v=mxhn67wr';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxhn67wr';
+import { createSession } from './session.js?v=mxhn67wr';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxhn67wr';
+import { sfx } from './sfx.js?v=mxhn67wr';
+import { voice } from './audio.js?v=mxhn67wr';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhn67wr';
+import { meaningLabel, pickOptions } from './options.js?v=mxhn67wr';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhn67wr';
+import { motion } from './motion.js?v=mxhn67wr';
+import { playIntro } from './intro.js?v=mxhn67wr';
+import { variants, sentKey } from './sent.js?v=mxhn67wr';
+import { judgeTyped } from './typed.js?v=mxhn67wr';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhn67wr';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhn67wr';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -152,6 +152,7 @@ function route() {
   if (v === 'stats') return screen(statsView());
   if (v === 'backup') return screen(backupView());
   if (v === 'mix') return screen(mixView());
+  if (v === 'type') return screen(mixView('type'));
   if (v === 'drill') return screen(drillView());
   if (v === 'reading') return screen(readingView());
   return screen(homeView());
@@ -237,6 +238,7 @@ function homeView() {
   }
   if (learned >= 8) card.append(tapLabel('btn ghost', '60 秒速度挑戰', () => { sfx.unlock(); runSprint(); }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '全部混考', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  card.append(tapLabel('btn ghost', '看英文打中文', () => { location.hash = '#type'; }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '同字根・同家族練習', () => { location.hash = '#drill'; }, { haptic: controlHaptic(S.settings.haptics) }));
   if (S.reading.length) {
     const fresh = readingStatus(S.reading, isLearnedId).open.filter((t) => !readingDone(t)).length;
@@ -571,8 +573,9 @@ function runSession(q, mode = 'daily') {
 
   function finishTest(st, acc, mins, end) {
     const n = st.correct + st.wrong;
-    S.meta.lastMix = { at: new Date().toISOString(), n, acc };
-    end.innerHTML = `<p class="kind">全部混考結果</p><div class="score">0%</div><p class="muted">答對 ${st.correct} / ${n} 題，花了約 ${mins} 分鐘</p>`
+    const typed = q.kind === 'type';
+    S.meta[typed ? 'lastType' : 'lastMix'] = { at: new Date().toISOString(), n, acc };
+    end.innerHTML = `<p class="kind">${typed ? '看英文打中文結果' : '全部混考結果'}</p><div class="score">0%</div><p class="muted">答對 ${st.correct} / ${n} 題，花了約 ${mins} 分鐘</p>`
       + `<div class="stats3"><div><b>${st.wrong}</b><span class="small">答錯</span></div><div><b>${st.known}</b><span class="small">新字已會</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`;
     const wrong = [...new Set(st.wrongIds)].map((id) => S.cards[id]);
     if (wrong.length) {
@@ -582,7 +585,7 @@ function runSession(q, mode = 'daily') {
       wrong.forEach((c) => box.append(h('div', 'list-row', `<span class="en"><b>${esc(c.w)}</b></span><span class="small">${esc(meaningLabel(c))}</span>`)));
       end.append(box);
     }
-    const again = h('button', 'btn ghost', '再考一次'); again.addEventListener('click', () => { location.hash = '#mix'; route(); });
+    const again = h('button', 'btn ghost', '再考一次'); again.addEventListener('click', () => { location.hash = typed ? '#type' : '#mix'; route(); });
     const home = h('button', 'btn primary', '回首頁'); home.addEventListener('click', () => { location.hash = ''; route(); });
     end.append(again, home);
     stage.replaceChildren(end); topBar.remove();
@@ -594,26 +597,31 @@ function runSession(q, mode = 'daily') {
 }
 
 /* ---------- mixed test across all lessons ---------- */
-function mixView() {
+function mixView(kind) {
+  const typed = kind === 'type';
+  const title = typed ? '看英文打中文' : '全部混考';
   const wrap = h('div', 'set');
-  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '全部混考')); wrap.append(top);
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, title)); wrap.append(top);
   const learnedIds = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s).map((c) => c.id);
   const opt = { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
   const c1 = h('section', 'card');
-  c1.append(h('p', null, '從全部單字隨機抽題，題型混合「看字選意思」「句中認字」「例句填空」，每題只考一次。'));
+  c1.append(h('p', null, typed
+    ? '只給英文單字，你自己打出中文意思。意思相近就算對，可以用逗號打好幾個；系統判錯時可以按「我其實答對了」。每題只考一次。'
+    : '從全部單字隨機抽題，題型混合「看字選意思」與「例句填空」，每題只考一次。'));
   c1.append(row('出題範圍', learnedIds.length < 20 ? '學過 20 個字以上才能只考學過的' : null, seg('出題範圍', opt.scope,
     [['all', `全部 ${S.cards.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : [])], (v) => { opt.scope = v; })));
   c1.append(row('題數', null, seg('題數', opt.n, [[20, '20'], [50, '50'], [100, '100']], (v) => { opt.n = v; })));
   c1.append(h('p', 'small muted', '計分方式：學過的字照常算進複習排程，答錯會提早再考；還沒學的字答對，就當作你已經會了，不用再從頭學；答錯的新字之後照正常進度學。'));
   wrap.append(c1);
-  wrap.append(tapLabel('btn primary big-start', '開始混考', () => {
+  wrap.append(tapLabel('btn primary big-start', typed ? '開始' : '開始混考', () => {
     sfx.unlock();
     const pool = (opt.scope === 'learned' ? learnedIds : S.cards.map((c) => c.id)).slice();
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     const all = S.cards.every((c) => S.states[c.id] && S.states[c.id].s);
-    runSession({ due: [], fresh: [], sweep: [], test: pool.slice(0, opt.n), retention: all ? 0.95 : 0.9 }, 'test');
+    runSession({ due: [], fresh: [], sweep: [], test: pool.slice(0, opt.n), retention: all ? 0.95 : 0.9, ...(typed ? { kind: 'type' } : {}) }, 'test');
   }, { haptic: controlHaptic(S.settings.haptics) }));
-  if (S.meta.lastMix) wrap.append(h('p', 'small muted', `上次混考：${new Date(S.meta.lastMix.at).toLocaleDateString('zh-TW')}，${S.meta.lastMix.n} 題答對 ${S.meta.lastMix.acc}%`));
+  const last = S.meta[typed ? 'lastType' : 'lastMix'];
+  if (last) wrap.append(h('p', 'small muted', `上次：${new Date(last.at).toLocaleDateString('zh-TW')}，${last.n} 題答對 ${last.acc}%`));
   return wrap;
 }
 
