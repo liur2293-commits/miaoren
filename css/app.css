@@ -128,7 +128,11 @@ mark { background: var(--mark-soft); color: var(--mark); border-radius: 4px; pad
 .sense-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.82rem; color: var(--ink); }
 .sense-tag .muted { margin-left: 2px; }
 .ety-x { font-size: 0.98rem; line-height: 1.55; }
-.ety-s { font-size: 0.92rem; line-height: 1.5; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
+.ety-x b { font-weight: 700; }
+.ety-c { font-size: 0.92rem; line-height: 1.5; margin-top: 6px; }
+.ety-o { margin-top: 6px; font-size: 0.88rem; line-height: 1.5; }
+.ety-o summary { cursor: pointer; }
+.ety-o > div { margin-top: 4px; color: var(--muted); }
 .fb { border-left: 4px solid var(--ok); padding: 4px 0 4px 14px; display: flex; flex-direction: column; gap: 6px; }
 .fb.bad { border-color: var(--mark); }
 .fb-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }

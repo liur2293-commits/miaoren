@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxhoj01y';
-import { decryptBundle } from './crypto.js?v=mxhoj01y';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxhoj01y';
-import { createSession } from './session.js?v=mxhoj01y';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxhoj01y';
-import { sfx } from './sfx.js?v=mxhoj01y';
-import { voice } from './audio.js?v=mxhoj01y';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxhoj01y';
-import { meaningLabel, pickOptions } from './options.js?v=mxhoj01y';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxhoj01y';
-import { motion } from './motion.js?v=mxhoj01y';
-import { playIntro } from './intro.js?v=mxhoj01y';
-import { variants, sentKey } from './sent.js?v=mxhoj01y';
-import { judgeTyped } from './typed.js?v=mxhoj01y';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxhoj01y';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxhoj01y';
+import { createStore } from './store.js?v=mxjwvotv';
+import { decryptBundle } from './crypto.js?v=mxjwvotv';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxjwvotv';
+import { createSession } from './session.js?v=mxjwvotv';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxjwvotv';
+import { sfx } from './sfx.js?v=mxjwvotv';
+import { voice } from './audio.js?v=mxjwvotv';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxjwvotv';
+import { meaningLabel, pickOptions } from './options.js?v=mxjwvotv';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxjwvotv';
+import { motion } from './motion.js?v=mxjwvotv';
+import { playIntro } from './intro.js?v=mxjwvotv';
+import { variants, sentKey } from './sent.js?v=mxjwvotv';
+import { judgeTyped } from './typed.js?v=mxjwvotv';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxjwvotv';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxjwvotv';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -50,10 +50,13 @@ function senseTag(v) {
 function etyHtml(card) {
   const e = card.ety;
   if (!e) return '';
-  const head = e.k === '拆' ? '詞源' : e.k === '單' ? '詞源：無可靠詞根拆解' : '詞源：來源不明';
-  // a derived word also shows where its stem comes from: appropriately -> appropriate -> Latin ad- + proprius
-  const stems = (e.s || []).map((t) => `<div class="ety-s"><b>${esc(t.w)}</b>${t.k === '拆' ? '' : t.k === '單' ? '<span class="small muted">（無可靠詞根拆解）</span>' : '<span class="small muted">（來源不明）</span>'}：${esc(t.x)}</div>`).join('');
-  return `<div class="family ety"><div class="small muted">${head}</div>${e.x ? `<div class="ety-x">${esc(e.x)}</div>` : ''}${stems}</div>`;
+  const head = e.k === '拆' ? '詞根拆解' : e.k === '單' ? '詞根：無可靠詞根拆解' : '詞根：來源不明';
+  // the parts of the English spelling in bold: <b>ex</b>（出）＋ <b>hibit</b>（拿、持）→ ...
+  const x = e.k === '拆' ? esc(e.x).replace(/([A-Za-z]+)（/g, '<b>$1</b>（') : esc(e.x);
+  const cog = e.c ? `<div class="ety-c"><span class="small muted">同根</span> ${esc(e.c)}</div>` : '';
+  // the Latin / Greek source forms stay out of the way, one tap to open
+  const src = e.o ? `<details class="ety-o"><summary class="small muted">字源出處</summary><div>${esc(e.o)}</div></details>` : '';
+  return `<div class="family ety"><div class="small muted">${head}</div>${e.x ? `<div class="ety-x">${x}</div>` : ''}${cog}${src}</div>`;
 }
 /** The word with the part it does not share with the family's base in bold: creat<b>ivity</b>, <b>un</b>fortun<b>ately</b>. */
 function affixHtml(w, base) {
@@ -298,7 +301,7 @@ function runSession(q, mode = 'daily') {
   let say = null;                          // { id, ask (question still open), kind, sk (which sentence), onTap }
   wrap.classList.add('tap-say');
   wrap.addEventListener('click', (e) => {
-    if (!say || e.target.closest('label, button, a, input, select, .s-top, .dock, .opt, .reveal')) return;
+    if (!say || e.target.closest('label, button, a, input, select, summary, details, .s-top, .dock, .opt, .reveal')) return;
     const { id } = say;
     if (say.ask && say.kind === 'cloze') return;          // hearing the word would give the answer away
     if (say.onTap) say.onTap();

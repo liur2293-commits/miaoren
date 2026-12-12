@@ -17,7 +17,7 @@ if (!pw) { console.error('Set MIAOREN_PW to the password.'); process.exit(2); }
 const gpath = join(priv, 'build', 'groups.json');
 const groups = existsSync(gpath) ? JSON.parse(readFileSync(gpath, 'utf8')) : {};
 // families replace the old automatic same-root list (fam); g/gi order new words, apart/cat keep interfering words on different days
-// ety[card id] = { k: '拆'|'單'|'不明', x: Chinese explanation } from ../private/build/etym.json (Wiktionary-checked)
+// ety[card id] = { k: '拆'|'單'|'不明', x: English-spelling split, c?: same-root words, o?: source forms } from ../private/build/etym.json (Wiktionary-checked)
 const epath = join(priv, 'build', 'etym.json');
 const ety = existsSync(epath) ? JSON.parse(readFileSync(epath, 'utf8')) : {};
 const cards = JSON.parse(readFileSync(join(priv, 'build', 'cards.json'), 'utf8')).map(({ src, ...c }) => ({ ...c, ...(groups[c.id] || {}), ...(ety[c.id] ? { ety: ety[c.id] } : {}) }));
