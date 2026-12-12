@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxjwvotv';
-import { decryptBundle } from './crypto.js?v=mxjwvotv';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxjwvotv';
-import { createSession } from './session.js?v=mxjwvotv';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxjwvotv';
-import { sfx } from './sfx.js?v=mxjwvotv';
-import { voice } from './audio.js?v=mxjwvotv';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxjwvotv';
-import { meaningLabel, pickOptions } from './options.js?v=mxjwvotv';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxjwvotv';
-import { motion } from './motion.js?v=mxjwvotv';
-import { playIntro } from './intro.js?v=mxjwvotv';
-import { variants, sentKey } from './sent.js?v=mxjwvotv';
-import { judgeTyped } from './typed.js?v=mxjwvotv';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxjwvotv';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxjwvotv';
+import { createStore } from './store.js?v=mxk6g2tw';
+import { decryptBundle } from './crypto.js?v=mxk6g2tw';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxk6g2tw';
+import { createSession } from './session.js?v=mxk6g2tw';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxk6g2tw';
+import { sfx } from './sfx.js?v=mxk6g2tw';
+import { voice } from './audio.js?v=mxk6g2tw';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxk6g2tw';
+import { meaningLabel, pickOptions } from './options.js?v=mxk6g2tw';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxk6g2tw';
+import { motion } from './motion.js?v=mxk6g2tw';
+import { playIntro } from './intro.js?v=mxk6g2tw';
+import { variants, sentKey } from './sent.js?v=mxk6g2tw';
+import { judgeTyped } from './typed.js?v=mxk6g2tw';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxk6g2tw';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxk6g2tw';
 
 const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -866,7 +866,9 @@ function runDrill(blocks, again) {
 }
 
 /* ---------- reading tests: 統測-style mock tests, opened by how much of each the learner can read (practice only, does not change the schedule) ---------- */
-const readingDone = (t) => !!(S.meta.reading && S.meta.reading[t.id]);
+// a result counts only for the version of the test it was taken on (tests were rewritten: cloze became reading)
+const readingRec = (t) => { const r = S.meta.reading && S.meta.reading[t.id]; return r && r.rev === t.rev ? r : null; };
+const readingDone = (t) => !!readingRec(t);
 const PART_NAME = { cloze: '綜合測驗', reading: '閱讀測驗' };
 const testWords = (t) => t.cov.n;
 const testMinutes = (t) => Math.round(testWords(t) / 100 + questions(t).length * 1.2);
@@ -876,22 +878,23 @@ function readingView() {
   const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '閱讀成果測驗')); wrap.append(top);
   const st = readingStatus(S.reading, isLearnedId);
   const c1 = h('section', 'card');
-  c1.append(h('p', null, '照統測真題難度出的模擬綜合測驗和閱讀測驗：篇長、句長、單字表外生字的比例都對齊 111–115 年統測和 111–114 年模考。你學的字夠讀這一份了就會解鎖，做完會列出你還不會的字。'));
-  c1.append(h('p', 'small muted', '<span class="pill mark">模擬題・非官方</span>　每份 1 篇綜合測驗＋2 篇閱讀，共 10 題。文章和題目由 AI 撰寫，人物與情境是虛構的。不會改變複習排程。'));
+  c1.append(h('p', null, '照統測真題難度出的模擬閱讀測驗：篇長、句長、單字表外生字的比例都對齊 111–115 年統測和 111–114 年模考的閱讀測驗。你學的字夠讀這一份了就會解鎖，做完會列出你還不會的字。'));
+  c1.append(h('p', 'small muted', '<span class="pill mark">模擬題・非官方</span>　每份 3 篇閱讀、共 9 題，題型照統測閱讀測驗：主旨、細節、推論、從上下文猜字義、代名詞指什麼、排序。文章和題目由 AI 撰寫，人物與情境是虛構的。不會改變複習排程。'));
   const why = h('details', 'groups');
   why.append(h('summary', null, '<span>難度怎麼對標、什麼時候解鎖</span>'));
-  why.append(h('div', 'small', '<p><b>對標方式</b>　分析 48 篇真題文章（111–115 年統測、111–114 年第一次聯合模擬考的綜合測驗與閱讀測驗）。綜合測驗每篇 138–197 字（中位數 158），閱讀每篇 72–349 字（中位數 242），每句中位數約 14 字。就算 1693 字全部學會，真題每篇你認得的字中位數約 95%（48 篇有 25 篇超過 95%），最難的四分之一篇不到 92%，最難一篇約 84%。差的部分是單字表外的字：中位數約 3.6% 是大考 3–6 級的字，約 1.3% 連大考詞彙表都沒有。</p>'
-    + '<p>這裡 17 份、51 篇照同樣的尺出：每篇認得比例中位數約 94.5%，約四分之一的篇不到 92%，最難一篇約 89%，整體略難於真題。真題裡最難那幾篇（84–89%）比這裡任何一篇都難，也有四分之一的真題比這裡最簡單的一篇還簡單。</p>'
+  why.append(h('div', 'small', '<p><b>對標方式</b>　分析 30 篇真題閱讀文章（111–115 年統測、111–114 年第一次聯合模擬考的閱讀測驗）。每篇 72–349 字（中位數 242），每句中位數約 15 字。就算 1693 字全部學會，真題每篇你認得的字中位數約 95%（30 篇有 14 篇超過 95%），約三分之一的篇不到 92%，最難一篇約 84%。差的部分是單字表外的字：中位數約 3.8% 是大考 3–6 級的字，約 1.3% 連大考詞彙表都沒有。</p>'
+    + '<p>這裡 17 份、51 篇照同樣的尺出：每篇認得比例中位數約 94%，約三分之一的篇不到 92%，最難一篇約 89%，中間程度比真題難一點。不過真題最難那幾篇（84–89%）比這裡任何一篇都難；這裡的文章也比較短（中位數約 175 字，真題 242 字），長篇閱讀的耐力要靠每份的第三篇練。</p>'
+    + '<p><b>為什麼沒有綜合測驗</b>　統測第三大題綜合測驗是克漏字，考點大多是文法：111–115 年統測和 111–114 年模考共 82 題，照選項逐題分類，約八成在考時態、詞形變化、關係代名詞、介係詞或連接詞，115 年〈試題特色〉也寫第 21–24 題「兩題考文意，另外兩題則測驗考生的語法概念」。秒認練的是字義，所以這裡只出閱讀測驗，綜合測驗的文法要另外準備。</p>'
     + '<p><b>為什麼用大考詞彙表</b>　統測沒有公布官方字表：技高英語文課綱只說教材生字盡量選常用 3,500 字，沒有指定是哪一份。所以借用大考中心《高中英文參考詞彙表》（111 學年度起適用，6 級約 6000 詞）當尺，只用來分「1–2 級基本字」和「比較難的字」。真題和這裡的題目用同一把尺量，就算這把尺跟統測出題用的字不完全一樣，偏差也會兩邊一起偏，比較結果仍然成立。</p>'
-    + '<p><b>解鎖</b>　大考 1–2 級的基本字（國中程度，包括單字表裡的 plan、through 這類字）、人名地名、文中括號附中文的字，算你會；單字表裡 3 級以上的字，要在秒認學過才算會。一份測驗裡你還沒學過的單字表字只剩全文 2% 以內就解鎖，這時你認得的字比例，接近「1693 字全學完去考真題」的程度。研究上認得 95% 的字是勉強讀懂的門檻、98% 才算讀得順（Laufer & Ravenhorst-Kalovski 2010），真題約一半不到 95%，分數偏低是正常的。</p>'
-    + '<p><b>限制</b>　這裡只對齊了「字」的難度。題目問法、選項的迷惑程度、句子結構沒辦法用數字對齊，是照真題題型自己出的。詞形（went 算 go）和人名是程式自動判斷，可能有少量誤判；基本字是假設你會，不一定真的會。題目逐題檢查過只有一個正確答案，但仍可能有疏漏。正式考卷還有字彙題、對話題和非選擇題，這裡沒有，分數不能直接換算成統測分數。</p>'));
+    + '<p><b>解鎖</b>　大考 1–2 級的基本字（國中程度，包括單字表裡的 plan、through 這類字）、人名地名、文中括號附中文的字，算你會；單字表裡 3 級以上的字，要在秒認學過才算會。一份測驗裡你還沒學過的單字表字只剩全文 2% 以內就解鎖，這時你認得的字比例，接近「1693 字全學完去考真題」的程度。研究上認得 95% 的字是勉強讀懂的門檻、98% 才算讀得順（Laufer & Ravenhorst-Kalovski 2010），真題閱讀約一半不到 95%，分數偏低是正常的。</p>'
+    + '<p><b>限制</b>　這裡只對齊了「字」的難度。題目問法、選項的迷惑程度、句子結構沒辦法用數字對齊，是照真題題型自己出的。詞形（went 算 go）和人名是程式自動判斷，可能有少量誤判；基本字是假設你會，不一定真的會。題目逐題檢查過只有一個正確答案，但仍可能有疏漏。正式考卷還有字彙題、對話題、綜合測驗和非選擇題，這裡沒有，分數不能直接換算成統測分數。</p>'));
   c1.append(why);
   wrap.append(c1);
   const c2 = h('section', 'card');
   c2.append(h('div', 'top', `<b>已學 <span class="num">${learnedCount()}</span> 字</b><span class="small muted">${st.open.length} / ${S.reading.length} 份已解鎖</span>`));
   const list = h('div', 'list');
   S.reading.forEach((t, k) => {
-    const rec = (S.meta.reading || {})[t.id];
+    const rec = readingRec(t);
     const nq = questions(t).length;
     const cv = coverage(t, isLearnedId);
     const label = `<span><b>第 ${k + 1} 份</b>　<span class="small muted">${esc(t.topics || '')}</span></span>`;
@@ -971,9 +974,9 @@ function runReading(test) {
   function result() {
     const sec = Math.round((Date.now() - t0) / 1000);
     const sc = scoreTest(test, picks);
-    const prev = (S.meta.reading || {})[test.id];
+    const prev = readingRec(test);
     S.meta.reading = S.meta.reading || {};
-    S.meta.reading[test.id] = { best: Math.max(sc.right, prev ? prev.best : 0), last: sc.right, n: (prev ? prev.n : 0) + 1, sec, at: new Date().toISOString() };
+    S.meta.reading[test.id] = { rev: test.rev, best: Math.max(sc.right, prev ? prev.best : 0), last: sc.right, n: (prev ? prev.n : 0) + 1, sec, at: new Date().toISOString() };
     saveMeta();
     keepAwake(false); S.inSession = false;
     sfx.finish();
@@ -984,7 +987,7 @@ function runReading(test) {
     const e = h('div', 'end');
     e.innerHTML = `<p class="kind">閱讀成果測驗・第 ${k} 份</p><div class="score">0</div><p class="muted">${sc.total} 題答對 ${sc.right} 題・用時 ${clock(sec)}${prev ? `・上次 ${prev.last}/${sc.total}` : ''}</p>`;
     const cv = coverage(test, isL);
-    e.append(h('div', 'card', `<p>這份文章你認得 <b class="num">${covPct(cv.pct)}</b> 的字（1693 字全學完是 <span class="num">${covPct(cv.ceil)}</span>，真題每篇中位數約 95%）。</p>`
+    e.append(h('div', 'card', `<p>這份文章你認得 <b class="num">${covPct(cv.pct)}</b> 的字（1693 字全學完是 <span class="num">${covPct(cv.ceil)}</span>，真題閱讀每篇中位數約 95%）。</p>`
       + `<p>用到單字表裡 <b class="num">${used.ids.length}</b> 個字，其中 <b class="num">${used.learned.length}</b> 個是你在秒認學過的。</p><p class="small muted">文章裡畫底線的是學過的字，點一下看意思。生字表在最下面。</p>`));
     stage.append(e);
     test.parts.forEach((part, pi) => {

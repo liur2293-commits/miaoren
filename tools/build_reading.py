@@ -25,7 +25,7 @@ opens a test when the list words not yet learned make up at most 2% of its words
 passages, profiled the same way, stay near 94% even with all 1693 words learned, so tests are written to that profile:
 the report prints it per passage and flags a passage outside the real range.
 """
-import glob, json, os, re, sys
+import glob, hashlib, json, os, re, sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -228,6 +228,8 @@ def main():
         if errs:
             bad = True
             print(os.path.basename(f), 'ERRORS:', *errs, sep='\n  ')
+        # content version: the app keeps a result only for the version it was taken on
+        t['rev'] = hashlib.sha1(json.dumps(t['parts'], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:8]
         m = marks(t, byw)
         t['marks'] = sorted(m.items())
         t['cov'], t['hard'], missing, parts = profile(t, byw, ceec)
