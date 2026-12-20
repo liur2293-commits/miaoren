@@ -256,18 +256,48 @@ details.groups .list-row .en b { color: var(--mark); }
 /* phrase cards */
 .word.phrase { font-size: clamp(1.6rem, 7.5vw, 2.3rem); line-height: 1.2; }
 .word.phrase.long { font-size: clamp(1.3rem, 6vw, 1.8rem); }
-.word.phrase .alt { display: block; }
-.word.phrase .sep { font-size: .6em; color: var(--muted); font-weight: 600; }
+/* a phrase's name: its first way of saying it; the gap (let 某人 down) and its use (後面接名詞) are quieter than the words */
+.slot { font-family: var(--f-zh); font-size: .82em; font-weight: 600; color: var(--muted); }
+.word .slot { font-size: .6em; vertical-align: .1em; }
+.ph-tags { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 6px 8px; }
+.ph-tags .pos, .ph-say .pos { font: 700 0.8125rem var(--f-en); color: var(--muted); }
+.use { font-family: var(--f-zh); font-size: 0.8125rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+.ph-others { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; margin-top: 6px; }
+.ph-others > div { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ph-others > div > span { font-family: var(--f-en); font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .phrase-info .fam-row .en { min-width: 0; }
 .ph-warn { color: var(--warn); }
 /* 生字本 */
 .list-row.vb { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .list-row.tap { cursor: pointer; }
-/* 片語拆解 */
-.px .px-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px dashed var(--line); }
-.px .px-row:first-of-type { border-top: 0; }
-.px .px-t { font-weight: 700; font-size: 1.02rem; margin-right: 8px; }
-.px .px-o { line-height: 1.5; }
-.px .px-sub { margin-top: 6px; }
-.px .px-note { margin-top: 6px; line-height: 1.5; }
-.px details.ety-o > .px-row:first-of-type { border-top: 1px dashed var(--line); }
+/* a new phrase, in reading order: meaning sheet, example sheet, breakdown (no box), handout line.
+   One sheet style, labels 13px, text people read 16px and up. */
+.lbl { font-size: 0.8125rem; font-weight: 500; color: var(--muted); line-height: 1.4; }
+.ph-main { gap: 10px; }
+.ph-mean { font-size: 1.3rem; font-weight: 600; line-height: 1.45; }
+.ph-syn { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ph-say { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ph-say .en { font-size: 1.08rem; font-weight: 700; line-height: 1.35; }
+.ph-note { font-size: 0.95rem; line-height: 1.6; }
+.ph-ex .ex-en { font-family: var(--f-en); font-size: 1.15rem; line-height: 1.6; }
+.ph-ex .ex-en b { font-weight: 700; }
+.ph-ex .ex-zh { margin-top: 6px; font-family: var(--f-zh); font-size: 1rem; line-height: 1.6; color: var(--muted); }
+.ph-ex .ex-src { margin-top: 10px; font-family: var(--f-zh); font-size: 0.8125rem; color: var(--muted); }
+.ph-ex .ex-src.exam { color: var(--ok); font-weight: 600; }
+.ph-px { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 0; }
+.ph-px .px-row { display: flex; flex-direction: column; gap: 4px; }
+.ph-px .px-t { font-weight: 700; font-size: 1.05rem; margin-right: 8px; }
+.ph-px .ety-x { font-size: 1rem; line-height: 1.65; }
+.ph-px .px-o { font-size: 0.8125rem; line-height: 1.55; color: var(--muted); }
+.ph-px .px-sub { margin-top: 4px; }
+.ph-px details.ety-o { margin: 0; font-size: 1rem; }
+.ph-px details.ety-o > summary { font-size: 0.8125rem; color: var(--muted); padding: 10px 0; }
+.ph-px details.ety-o > .px-row { margin-top: 10px; color: inherit; }
+.ph-meta { font-size: 0.8125rem; color: var(--muted); padding: 0 4px; }
+.ph-fb-eq { display: flex; flex-direction: column; gap: 6px; }
+.ph-fb-eq .ph-syn { padding-top: 0; border-top: 0; }
+.fb .ph-ex { padding: 12px 14px; }
+.fb .ph-px { padding: 0; }
+.ph-about { gap: 8px; }
+.ph-about summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.ph-about p { font-size: 0.95rem; line-height: 1.65; }

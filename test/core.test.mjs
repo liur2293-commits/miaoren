@@ -599,6 +599,16 @@ test('typed answers: the loose check takes a shared meaningful piece, not filler
   assert.equal(judgeTyped(poison, '醫生').ok, false);
 });
 
+test('typed answers: a phrase meaning with a gap (使…失望, 因為…) matches its words', () => {
+  const letDown = { ph: 'syn', senses: [{ pos: '', zh: ['使…失望'] }] };
+  const because = { ph: 'syn', senses: [{ pos: '', zh: ['因為…', '由於…'] }] };
+  const turnDown = { ph: 'syn', senses: [{ pos: '', zh: ['拒絕'] }] };
+  assert.equal(judgeTyped(letDown, '讓人失望').ok, true);
+  assert.equal(judgeTyped(because, '由於').hit, '由於…');
+  assert.equal(judgeTyped(turnDown, '拒絕，不要').ok, true);
+  assert.equal(judgeTyped(turnDown, '接受').ok, false);
+});
+
 test('session: typing the meaning is its own mode; daily and mixed sessions never ask it', () => {
   const cards = makeCards(60);
   const t = createSession({ cards, states: {}, queue: { due: [], fresh: [], sweep: [], test: [1, 2, 3, 4], kind: 'type' }, settings: base, now: NOW, rng: seeded(3) });

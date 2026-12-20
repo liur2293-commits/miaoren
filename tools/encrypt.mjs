@@ -26,7 +26,9 @@ if (Object.keys(groups).length && Object.keys(groups).length !== cards.length) t
 const ppath = join(priv, 'build', 'phrases.json');
 const phrases = existsSync(ppath) ? JSON.parse(readFileSync(ppath, 'utf8')) : [];
 phrases.forEach((p, i) => { if (p.id !== cards.length + i) throw new Error(`phrase ${p.w}: id ${p.id}, expected ${cards.length + i}`); });
-cards.push(...phrases.map(({ say, ...p }) => p));        // say: what the recording reads (tools/tts_gen.py)
+const xpath = join(priv, 'build', 'phrase-ex.json');     // tools/phrase_ex_check.py: one example sentence per phrase card
+const pex = existsSync(xpath) ? JSON.parse(readFileSync(xpath, 'utf8')) : {};
+cards.push(...phrases.map(({ say, ...p }) => ({ ...p, ...(pex[p.id] ? { ex: pex[p.id] } : {}) })));        // say: what the recording reads (tools/tts_gen.py)
 // sentences[id] = [first, second, third]: the app shows them in turn
 const sentences = {};
 const read = (dir) => (existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith('.json')).sort() : []).flatMap((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
@@ -55,4 +57,4 @@ if (back.cards.length !== cards.length) throw new Error('round trip failed');
 mkdirSync(join(here, '..', 'data'), { recursive: true });
 writeFileSync(join(here, '..', 'data', 'bundle.bin'), Buffer.from(buf));
 const nSent = Object.values(sentences).reduce((n, a) => n + a.length, 0);
-console.log(`bundle: ${cards.length} cards (${phrases.length} phrases, ${Object.keys(groups).length ? 'with' : 'without'} word families), ${nSent} sentences for ${Object.keys(sentences).length} cards, ${Object.keys(audio).length} audio entries, ${reading.length} reading tests, ${Object.keys(cog).length} 同根 words, ${(buf.byteLength / 1024).toFixed(0)} KB`);
+console.log(`bundle: ${cards.length} cards (${phrases.length} phrases, ${Object.keys(pex).length} phrase examples, ${Object.keys(groups).length ? 'with' : 'without'} word families), ${nSent} sentences for ${Object.keys(sentences).length} cards, ${Object.keys(audio).length} audio entries, ${reading.length} reading tests, ${Object.keys(cog).length} 同根 words, ${(buf.byteLength / 1024).toFixed(0)} KB`);

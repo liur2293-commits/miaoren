@@ -1,7 +1,7 @@
 """Generate word and sentence recordings with Kokoro (local, offline).
 
 Run with the Python that has kokoro-onnx (the lemo-opuscar venv):
-  C:/Users/user/lemo-opuscar/.venv/Scripts/python.exe tools/tts_gen.py words|sentences|phrases|stress [--force]
+  C:/Users/user/lemo-opuscar/.venv/Scripts/python.exe tools/tts_gen.py words|sentences|phrases|phrase-ex|stress [--force]
 
 - Words: voice af_bella, speed 0.9. A word whose stress or sound changes with its part of speech
   (present, record, excuse ...) gets two files: `w` for the first listed sense, `w2` for the other.
@@ -10,6 +10,10 @@ Run with the Python that has kokoro-onnx (the lemo-opuscar venv):
   (private/sentences-extra, v = 1, 2) are `s2` and `s3`.
 - Phrases (private/build/phrases.json, tools/build_phrases.py): voice af_bella, speed 0.9, the card's `say` text
   (alternatives read as a list), key `w`. The file name carries a hash of the text, so a corrected line is read again.
+- phrase-ex (private/build/phrase-ex.json, tools/phrase_ex_check.py): one example sentence per phrase card, voice am_michael,
+  speed 0.95, key `s`. Read as written, except that a Chinese gloss in brackets is left out and NT$ is said in words.
+  `phrase-ex --show` prints espeak's phonemes for the sentences with a word in HETERO or a capitalised short form, to check;
+  a wrong one goes into EX_PH_FIX.
 - stress: lists the sentences whose word changes stress with its part of speech, with espeak's phonemes, to check by ear/eye;
   a wrong one goes into SENT_PH_FIX / SENT_PH_FIX_X.
 - Output: app/a/<opaque name>.mp3 (48 kbps mono) and private/build/audio-map.json {id: {w, w2?, s, s2?, s3?}}.
@@ -71,6 +75,22 @@ NAME_PH_FIX = {'Kaohsiung': ('kˈeɪəhsˌɪʌŋ', 'kˌaʊʃjˈʊŋ'), 'Hualien'
                '1945': ('nˈaɪntiːnhˈʌndɹɪd fˈɔːɹɾi fˈaɪv', 'nˈaɪntiːn fˈɔːɹɾi fˈaɪv'),
                '1950': ('nˈaɪntiːnhˈʌndɹɪd fˈɪfti', 'nˈaɪntiːn fˈɪfti'),
                '1990': ('nˈaɪntiːnhˈʌndɹɪd nˈaɪnti', 'nˈaɪntiːn nˈaɪnti')}
+
+
+# phrase example sentences (key s) that espeak reads wrongly: card id -> [(wrong, right)]
+EX_PH_FIX = {1829: [('hjˈuːæ', 'hwˈɑː')],            # Ming-Hua: Mandarin huá, not "hyoo-a"
+             1879: [('jˈuːzd', 'jˈuːst')],              # "get used to": with an s, as in SENT_PH_FIX
+             1936: [('kənflˈɪkt', 'kˈɑːnflɪkt')]}      # "an end to conflict": the noun
+# words read two ways that HETERO does not list, for phrase-ex --show
+EX_HETERO = set('read lead live lives wind tear wound bow row close minute desert record'.split())
+
+
+def ex_speak(text):
+    """What the recording of a phrase example reads: no Chinese gloss in brackets, NT$ in words, plain quotes."""
+    import re
+    text = re.sub(r'\s*[(（][^()（）]*[\u3400-\u9fff][^()（）]*[)）]', '', text)
+    text = re.sub(r'NT\$\s?([\d.,]+(?: (?:thousand|million|billion))?)', r'\1 New Taiwan dollars', text)
+    return text.replace('\u2019', "'").replace('\u2018', "'").replace('\u201c', '"').replace('\u201d', '"')
 
 
 def name_fixes(text, fixes, hkey):
@@ -181,6 +201,40 @@ def main():
             if old and old != f and os.path.exists(os.path.join(APP, old)):
                 os.remove(os.path.join(APP, old))
             e['w'] = f; done += 1
+            if done % 50 == 0:
+                json.dump(amap, open(MAP, 'w', encoding='utf-8')); print(done, 'files', flush=True)
+    elif what == 'phrase-ex':
+        import re
+        ex = json.load(open(os.path.join(PRIV, 'build', 'phrase-ex.json'), encoding='utf-8'))
+        if '--show' in sys.argv:
+            for cid, x in ex.items():
+                t = ex_speak(x['s'])
+                ws = re.findall(r"[a-z]+", t.lower())   # inflected forms too (records, lives, presented), and names (Ming-Hua)
+                if any(w[:n] in HETERO | EX_HETERO for w in ws for n in range(len(w), 2, -1)) or re.search(r'\b[A-Z]{2,}\b|\d|[A-Z][a-z]+-[A-Z]', t):
+                    print(f'{cid}: {t}\n    {ph(t, "en-us")}')
+            return
+        for cid, x in ex.items():
+            text = ex_speak(x['s'])
+            fixes, hkey = name_fixes(text, list(EX_PH_FIX.get(int(cid), [])), text)
+            if EX_PH_FIX.get(int(cid)):
+                hkey += '|ph-fix:' + ','.join(r for _, r in EX_PH_FIX[int(cid)])
+            e = amap.setdefault(str(cid), {})
+            f = name(s, int(cid), 'x:' + hashlib.sha1(hkey.encode()).hexdigest()[:8])
+            if not force and e.get('s') == f and os.path.exists(os.path.join(APP, f)):
+                continue
+            if fixes:
+                phs = ph(text, 'en-us')
+                for wrong, right in fixes:
+                    assert wrong in phs, (cid, wrong, phs)
+                    phs = phs.replace(wrong, right)
+                a, sr = k.create(phs, voice=SENT_VOICE, speed=0.95, lang='en-us', is_phonemes=True)
+            else:
+                a, sr = k.create(text, voice=SENT_VOICE, speed=0.95, lang='en-us')
+            to_mp3(trim(a, sr), sr, os.path.join(APP, f))
+            old = e.get('s')
+            if old and old != f and os.path.exists(os.path.join(APP, old)):
+                os.remove(os.path.join(APP, old))
+            e['s'] = f; done += 1
             if done % 50 == 0:
                 json.dump(amap, open(MAP, 'w', encoding='utf-8')); print(done, 'files', flush=True)
     elif what == 'stress':
