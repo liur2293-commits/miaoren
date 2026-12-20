@@ -45,11 +45,14 @@ const reading = existsSync(rpath) ? JSON.parse(readFileSync(rpath, 'utf8')) : []
 // meanings of the basic words in the reading tests (tests point to them from lx: "b <word>")
 const gpath2 = join(priv, 'reading', 'gloss-basic.json');
 const gloss = existsSync(gpath2) ? JSON.parse(readFileSync(gpath2, 'utf8')) : {};
-const bundle = { v: 1, builtAt: new Date().toISOString(), cards, sentences, audio, reading, gloss };
+// the 同根 words (ety.c) that are not cards, split into parts the same way (private/tools/cognate_check.py, Wiktionary-checked)
+const cpath = join(priv, 'build', 'cognates.json');
+const cog = existsSync(cpath) ? JSON.parse(readFileSync(cpath, 'utf8')) : {};
+const bundle = { v: 1, builtAt: new Date().toISOString(), cards, sentences, audio, reading, gloss, cog };
 const buf = await encryptBundle(bundle, pw);
 const back = await decryptBundle(buf, pw);
 if (back.cards.length !== cards.length) throw new Error('round trip failed');
 mkdirSync(join(here, '..', 'data'), { recursive: true });
 writeFileSync(join(here, '..', 'data', 'bundle.bin'), Buffer.from(buf));
 const nSent = Object.values(sentences).reduce((n, a) => n + a.length, 0);
-console.log(`bundle: ${cards.length} cards (${phrases.length} phrases, ${Object.keys(groups).length ? 'with' : 'without'} word families), ${nSent} sentences for ${Object.keys(sentences).length} cards, ${Object.keys(audio).length} audio entries, ${reading.length} reading tests, ${(buf.byteLength / 1024).toFixed(0)} KB`);
+console.log(`bundle: ${cards.length} cards (${phrases.length} phrases, ${Object.keys(groups).length ? 'with' : 'without'} word families), ${nSent} sentences for ${Object.keys(sentences).length} cards, ${Object.keys(audio).length} audio entries, ${reading.length} reading tests, ${Object.keys(cog).length} 同根 words, ${(buf.byteLength / 1024).toFixed(0)} KB`);

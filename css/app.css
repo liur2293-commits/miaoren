@@ -115,7 +115,12 @@ mark { background: var(--mark-soft); color: var(--mark); border-radius: 4px; pad
 .sense .pos { font: 700 0.82rem var(--f-en); color: var(--mark); min-width: 3em; }
 /* word family on the learn card: base word first, the differing affix in bold */
 .family { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: var(--r); }
-.fam-row { display: flex; gap: 10px; align-items: baseline; font-size: 0.98rem; min-height: 28px; }
+.fam-row { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; font-size: 0.98rem; min-height: 28px; }
+/* every part of the word with its meaning, under the word: sub（在下）＋ ject（丟） */
+.fam-x { flex-basis: 100%; font-size: 0.86rem; line-height: 1.45; color: var(--ink); padding-left: 0.6em; }
+.fam-x b { font-family: var(--f-en); font-weight: 700; }
+.fam-x.muted { color: var(--muted); }
+.ety-c .fam-row { padding: 3px 0; }
 .fam-row .en { font-family: var(--f-en); font-size: 1.05rem; min-width: 7.2em; }
 .fam-row .en b { color: var(--mark); font-weight: 700; }
 .fam-row .pos { font: 700 0.75rem var(--f-en); color: var(--muted); min-width: 2.6em; }

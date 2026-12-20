@@ -1,6 +1,6 @@
 // Pick the four answer choices. Never offer a word whose Chinese meaning overlaps the answer's (no question with two right answers).
-import { variants } from './sent.js?v=mxvkq4h5';
-import { meaningOverlap } from './groups.js?v=mxvkq4h5';
+import { variants } from './sent.js?v=mxvq4ovc';
+import { meaningOverlap } from './groups.js?v=mxvq4ovc';
 export const MATURE_DAYS = 21;
 
 export function meaningLabel(card) {

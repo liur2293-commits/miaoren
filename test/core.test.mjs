@@ -644,6 +644,20 @@ test('queue: phrases have their own daily quota and do not use up the new-word q
   assert.equal(buildQueue({ cards, states: {}, now: NOW, settings: { ...base, phrasePerDay: 0 } }).freshPhrases, 0);
 });
 
+test('queue: words and phrases run as two separate modes (home = words, phrase page = phrases)', () => {
+  const cards = withPhrases(100, 30);
+  const due = new Date(NOW.getTime() - 86400000);
+  const st = (id) => ({ s: { ...review(null, 3, due), due: due.toISOString() }, m: { first: '2000-01-01' } });
+  const states = { 5: st(5), 110: st(110) };
+  const words = buildQueue({ cards: cards.filter((c) => !c.ph), states, now: NOW, settings: { ...base, phrasePerDay: 5 } });
+  assert.ok(words.due.includes(5) && !words.due.includes(110), 'a due phrase is not in the word practice');
+  assert.ok(words.fresh.every((id) => id < 100));
+  const phr = buildQueue({ cards: cards.filter((c) => c.ph), states, now: NOW, settings: { ...base, phrasePerDay: 5 } });
+  assert.deepEqual(phr.due, [110]);
+  assert.equal(phr.fresh.length, 5);
+  assert.ok(phr.fresh.every((id) => id >= 100));
+});
+
 test('queue: words marked 不會 come first among new words', () => {
   const cards = makeCards(100);
   const q = buildQueue({ cards, states: {}, now: NOW, settings: base, prio: [80, 90] });
@@ -677,4 +691,17 @@ test('reading: tap mode wraps every word, marks 不會 words, and looks words up
   assert.deepEqual(lookupWord(t, 'maria'), { kind: 'name' });
   assert.equal(lookupWord(t, 'zzz', {}), null);
   assert.equal(lookupWord(t, 'missing'), null);
+});
+
+test('groups: the same-root box can show every part of each word', () => {
+  const cards = [
+    { id: 0, w: 'subject', senses: [{ pos: 'n.', zh: ['科目'] }], rt: ['ject', '丟'] },
+    { id: 1, w: 'reject', senses: [{ pos: 'v.', zh: ['拒絕'] }], rt: ['ject', '丟'] },
+  ];
+  const idx = rootIndex(cards);
+  const html = rootHtml(cards[0], idx, () => true, (c) => `<i>${c.w === 'reject' ? 're（回）' : 'sub（在下）'}</i>`);
+  assert.match(html, /<b>ject<\/b>/);
+  assert.match(html, /sub（在下）/);
+  assert.match(html, /re（回）/);
+  assert.doesNotMatch(rootHtml(cards[0], idx, () => true), /<i>/, 'without the function nothing is added');
 });

@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxvkq4h5';
-import { decryptBundle } from './crypto.js?v=mxvkq4h5';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxvkq4h5';
-import { createSession } from './session.js?v=mxvkq4h5';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxvkq4h5';
-import { sfx } from './sfx.js?v=mxvkq4h5';
-import { voice } from './audio.js?v=mxvkq4h5';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxvkq4h5';
-import { meaningLabel, pickOptions } from './options.js?v=mxvkq4h5';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxvkq4h5';
-import { motion } from './motion.js?v=mxvkq4h5';
-import { playIntro } from './intro.js?v=mxvkq4h5';
-import { variants, sentKey } from './sent.js?v=mxvkq4h5';
-import { judgeTyped } from './typed.js?v=mxvkq4h5';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxvkq4h5';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock, lookupWord } from './reading.js?v=mxvkq4h5';
+import { createStore } from './store.js?v=mxvq4ovc';
+import { decryptBundle } from './crypto.js?v=mxvq4ovc';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxvq4ovc';
+import { createSession } from './session.js?v=mxvq4ovc';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxvq4ovc';
+import { sfx } from './sfx.js?v=mxvq4ovc';
+import { voice } from './audio.js?v=mxvq4ovc';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxvq4ovc';
+import { meaningLabel, pickOptions } from './options.js?v=mxvq4ovc';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxvq4ovc';
+import { motion } from './motion.js?v=mxvq4ovc';
+import { playIntro } from './intro.js?v=mxvq4ovc';
+import { variants, sentKey } from './sent.js?v=mxvq4ovc';
+import { judgeTyped } from './typed.js?v=mxvq4ovc';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxvq4ovc';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock, lookupWord } from './reading.js?v=mxvq4ovc';
 
 const DEFAULTS = { newPerDay: 25, phrasePerDay: 5, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -21,7 +21,7 @@ const SPRINT_MS = 60000;
 
 const root = document.getElementById('app');
 const store = createStore();
-const S = { settings: { ...DEFAULTS }, cards: [], sentences: {}, states: {}, meta: {}, gloss: {}, persistent: true, standalone: false };
+const S = { settings: { ...DEFAULTS }, cards: [], sentences: {}, states: {}, meta: {}, gloss: {}, cog: {}, persistent: true, standalone: false };
 
 /* ---------- helpers ---------- */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -71,6 +71,42 @@ function pxHtml(card) {
   const note = l.length ? '<div class="small muted px-note">「→」是用字面意思和介副詞的方向串起來，幫助理解，不是詞源考證；標「維基詞典記載」的才是字典寫的來源。</div>' : '';
   return `<div class="family ety px"><div class="small muted">${l.length ? '片語拆解' : '字源'}</div>${out}${note}</div>`;
 }
+/* ---------- every part of a word explained: its own split (cards) or the 同根 list's (S.cog, other words) ---------- */
+let wordIdx = null;
+const cardByWord = (w) => (wordIdx || (wordIdx = new Map(S.cards.filter((c) => !c.ph).map((c) => [c.w.toLowerCase(), c])))).get(w.toLowerCase());
+/** "sub（在下）＋ ject（丟）→ ..." → [['sub', '在下'], ['ject', '丟']]; null when it is not a split into parts. */
+function splitParts(x) {
+  const parts = [];
+  for (const s of String(x).split('→')[0].split('＋')) {
+    const m = s.trim().match(/^([A-Za-z]+)（([^（）]+)）$/);
+    if (!m) return null;
+    parts.push([m[1], m[2]]);
+  }
+  return parts.length > 1 ? parts : null;
+}
+/** { p: parts } for a word with a split, { n: note } for a word with none but a short note, {} otherwise; id: its card. */
+function partsOf(w) {
+  const c = cardByWord(w);
+  if (c) {
+    const e = c.ety, p = e && e.k === '拆' ? splitParts(e.x) : null;
+    return { id: c.id, ...(p ? { p } : e && e.k === '單' && e.x ? { n: e.x } : {}) };
+  }
+  const e = S.cog[String(w).toLowerCase()];
+  if (!e) return {};
+  return e.k === '拆' ? { p: e.p } : e.x ? { n: e.x } : {};
+}
+const partsLine = (q) => (q.p ? `<div class="fam-x">${q.p.map(([t, m]) => `<b>${esc(t)}</b>（${esc(m)}）`).join(' ＋ ')}</div>`
+  : q.n ? `<div class="fam-x muted">${esc(q.n)}</div>` : '');
+/** The parts of a card's own word, for lists of words (same root, same family). */
+const cardParts = (c) => partsLine(partsOf(c.w));
+/** The 同根 words of a card ("project（計畫）、reject（拒絕）"), each with its parts. Words that are cards can be tapped to hear them. */
+function cognateHtml(list) {
+  const rows = list.split('、').map((s) => s.trim().match(/^([A-Za-z][A-Za-z\- ]*)（([^）]*)）$/)).filter(Boolean).map(([, w, zh]) => {
+    const q = partsOf(w);
+    return `<div class="fam-row cg"${q.id != null ? ` data-fam="${q.id}"` : ''}><span class="en">${esc(w)}</span><span>${esc(zh)}</span>${partsLine(q)}</div>`;
+  }).join('');
+  return rows ? `<div class="ety-c"><div class="small muted">同根字（每個字都拆開）</div>${rows}<div class="small muted">拆法依維基詞典的字源整理；查不到可靠拆法的字只寫原意。</div></div>` : '';
+}
 function etyHtml(card) {
   if (card.ph) return pxHtml(card);
   const e = card.ety;
@@ -78,7 +114,7 @@ function etyHtml(card) {
   const head = e.k === '拆' ? '詞根拆解' : e.k === '單' ? '詞根：無可靠詞根拆解' : '詞根：來源不明';
   // the parts of the English spelling in bold: <b>ex</b>（出）＋ <b>hibit</b>（拿、持）→ ...
   const x = e.k === '拆' ? esc(e.x).replace(/([A-Za-z]+)（/g, '<b>$1</b>（') : esc(e.x);
-  const cog = e.c ? `<div class="ety-c"><span class="small muted">同根</span> ${esc(e.c)}</div>` : '';
+  const cog = e.c ? cognateHtml(e.c) : '';
   // the Latin / Greek source forms stay out of the way, one tap to open
   const src = e.o ? `<details class="ety-o"><summary class="small muted">字源出處</summary><div>${esc(e.o)}</div></details>` : '';
   return `<div class="family ety"><div class="small muted">${head}</div>${e.x ? `<div class="ety-x">${x}</div>` : ''}${cog}${src}</div>`;
@@ -101,7 +137,7 @@ function familyHtml(card) {
   if (!card.fam || !card.fam.length || card.g == null) return '';
   const all = [card, ...card.fam.map((i) => S.cards[i])].filter(Boolean).sort((a, b) => (a.gi || 0) - (b.gi || 0));
   const base = all[0].w;
-  const rows = all.map((c) => `<div class="fam-row${c.id === card.id ? ' me' : ''}" data-fam="${c.id}"><span class="en">${affixHtml(c.w, base)}</span><span class="pos">${esc(c.senses[0].pos)}</span><span>${esc(c.senses[0].zh.join('；'))}</span></div>`).join('');
+  const rows = all.map((c) => `<div class="fam-row${c.id === card.id ? ' me' : ''}" data-fam="${c.id}"><span class="en">${affixHtml(c.w, base)}</span><span class="pos">${esc(c.senses[0].pos)}</span><span>${esc(c.senses[0].zh.join('；'))}</span>${cardParts(c)}</div>`).join('');
   return `<div class="family"><div class="small muted">同一家族（粗體是不同的字首字尾）</div>${rows}</div>`;
 }
 /* ---------- phrases (統測片語總整理): cards with ph set, after the 1693 words ---------- */
@@ -141,13 +177,15 @@ function streak() {
   let n = 0; while (days.has(k)) { n++; k = addDays(k, -1); }
   return n;
 }
-function noteActivity() {
+function noteActivity(card) {
   const d = today();
   S.meta.days = S.meta.days || [];
   if (!S.meta.days.includes(d)) { S.meta.days.push(d); S.meta.days = S.meta.days.slice(-500); }
   if (!S.meta.today || S.meta.today.key !== d) S.meta.today = { key: d, answered: 0 };
-  S.meta.today.answered++;
+  if (card && card.ph) S.meta.today.pAnswered = (S.meta.today.pAnswered || 0) + 1;   // phrases have their own page
+  else S.meta.today.answered++;
 }
+const answeredToday = (ph) => (S.meta.today && S.meta.today.key === today() ? (ph ? S.meta.today.pAnswered || 0 : S.meta.today.answered) : 0);
 // words only: the reading tests, the finish date and '已學 N / 1693' are about the word list; phrases are counted apart
 const learnedCount = () => S.cards.reduce((n, c) => n + (!c.ph && S.states[c.id] && S.states[c.id].s ? 1 : 0), 0);
 const phraseLearnedCount = () => S.cards.reduce((n, c) => n + (c.ph && S.states[c.id] && S.states[c.id].s ? 1 : 0), 0);
@@ -191,7 +229,7 @@ async function boot() {
 }
 
 function start(data) {
-  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {}; S.reading = data.reading || []; S.gloss = data.gloss || {};
+  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {}; S.reading = data.reading || []; S.gloss = data.gloss || {}; S.cog = data.cog || {}; wordIdx = null;
   voice.setMap(S.audioMap, './');
   route();
 }
@@ -206,6 +244,8 @@ function route() {
   if (v === 'drill') return screen(drillView());
   if (v === 'reading') return screen(readingView());
   if (v === 'vocab') return screen(vocabView());
+  if (v === 'phrases') return screen(phraseView());
+  if (v === 'phmix') return screen(mixView('phrase'));
   return screen(homeView());
 }
 window.addEventListener('hashchange', () => { if (S.cards.length && !S.inSession) route(); });
@@ -247,11 +287,12 @@ function errorView(msg) {
 
 /* ---------- home ---------- */
 function homeView() {
-  const q = buildQueue({ cards: S.cards, states: S.states, now: new Date(), settings: S.settings, prio: prioIds() });
+  // words only: the phrase handout has its own page (#phrases) with its own daily practice
+  const q = buildQueue({ cards: wordCards(), states: S.states, now: new Date(), settings: S.settings, prio: prioIds() });
   const left = q.due.length + q.sweep.length + q.fresh.length;
   // fetch the recordings of the first cards today's practice is likely to start with, while the home screen is up
   voice.prefetch([...q.due.slice(0, 6), ...q.fresh.slice(0, 6)]);
-  const done = S.meta.today && S.meta.today.key === today() ? S.meta.today.answered : 0;
+  const done = answeredToday(false);
   const pct = left + done ? Math.round((done / (done + left)) * 100) : 100;
   const learned = learnedCount();
   const examLeft = daysBetween(today(), S.settings.examDate);
@@ -280,8 +321,7 @@ function homeView() {
   const ring = h('div', 'ring', `<div><b>${pct}%</b><span class="small muted">今日</span></div>`); ring.style.setProperty('--p', pct);
   const counts = h('div', 'counts');
   counts.innerHTML = `<div class="count"><span>到期複習</span><span class="num">${q.due.length}</span></div>`
-    + `<div class="count"><span>新字</span><span class="num">${q.fresh.length - q.freshPhrases}</span></div>`
-    + (q.freshPhrases ? `<div class="count"><span>新片語</span><span class="num">${q.freshPhrases}</span></div>` : '')
+    + `<div class="count"><span>新字</span><span class="num">${q.fresh.length}</span></div>`
     + (q.sweep.length ? `<div class="count"><span>考前總複習</span><span class="num">${q.sweep.length}</span></div>` : '')
     + `<div class="count"><span>今天已答</span><span class="num">${done}</span></div>`;
   t.append(ring, counts); card.append(t);
@@ -294,6 +334,10 @@ function homeView() {
   card.append(tapLabel('btn ghost', '全部混考', () => { location.hash = '#mix'; }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '看英文打中文', () => { location.hash = '#type'; }, { haptic: controlHaptic(S.settings.haptics) }));
   card.append(tapLabel('btn ghost', '同字根・同家族練習', () => { location.hash = '#drill'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  if (phraseCards().length) {
+    const pq = phraseQueue(), pn = pq.due.length + pq.fresh.length + pq.sweep.length;
+    card.append(tapLabel('btn ghost', `片語講義${pn ? ` <span class="pill mark">今天 ${pn} 張</span>` : ''}`, () => { location.hash = '#phrases'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  }
   if (S.reading.length) {
     const fresh = readingStatus(S.reading, isLearnedId).open.filter((t) => !readingDone(t)).length;
     card.append(tapLabel('btn ghost', `閱讀成果測驗${fresh ? ` <span class="pill mark">${fresh} 份新解鎖</span>` : ''}`, () => { location.hash = '#reading'; }, { haptic: controlHaptic(S.settings.haptics) }));
@@ -301,19 +345,12 @@ function homeView() {
   frag.append(card);
 
   const prog = h('section', 'card');
-  const nWords = wordCards().length, nPh = S.cards.length - nWords, phLearned = phraseLearnedCount();
+  const nWords = wordCards().length;
   const remain = nWords - learned;
   const finish = remain ? addDays(today(), Math.ceil(remain / Math.max(1, S.settings.newPerDay)) - 1) : null;
   prog.innerHTML = `<div class="top"><b>已學 <span class="num">${learned}</span> / <span class="num">${nWords}</span> 字</b><span class="small muted">離統測 <span class="num">${examLeft}</span> 天</span></div>`
     + `<div class="progress"><i style="width:${(learned / Math.max(1, nWords)) * 100}%"></i></div>`
     + `<p class="small muted">${finish ? `照每天 ${S.settings.newPerDay} 個新字，預計 ${fmtDate(finish)} 學完全部新字。` : '新字全部學完了，現在專心複習與加速。'}</p>`;
-  if (nPh) {
-    const phRemain = nPh - phLearned, per = S.settings.phrasePerDay;
-    const phFinish = phRemain && per ? addDays(today(), Math.ceil(phRemain / per) - 1) : null;
-    prog.insertAdjacentHTML('beforeend', `<div class="top"><b>片語 <span class="num">${phLearned}</span> / <span class="num">${nPh}</span></b><span class="small muted">片語講義 160 項</span></div>`
-      + `<div class="progress"><i style="width:${(phLearned / nPh) * 100}%"></i></div>`
-      + `<p class="small muted">${!phRemain ? '片語全部學完了。' : phFinish ? `照每天 ${per} 個新片語，預計 ${fmtDate(phFinish)} 學完。` : '每天新片語設成 0，到「設定」可以打開。'}</p>`);
-  }
   const rs = S.reading.length ? readingStatus(S.reading, isLearnedId) : null;
   if (rs && rs.next) prog.append(h('p', 'small muted', `閱讀成果測驗第 ${S.reading.indexOf(rs.next) + 1} 份最接近解鎖：你認得 <span class="num">${covPct(rs.nextCov.pct)}</span> 的字，到 <span class="num">${covPct(rs.nextCov.need, true)}</span> 就開。`));
   frag.append(prog);
@@ -344,7 +381,7 @@ function runSession(q, mode = 'daily') {
 
   const wrap = h('div', 'session');
   const topBar = h('div', 's-top');
-  const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', '結束，回首頁');
+  const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', mode === 'phrase' ? '結束，回片語講義' : '結束，回首頁');
   close.addEventListener('click', () => leave());
   const bar = h('div', 's-bar', '<i></i>');
   const combo = h('div', 'combo', '');
@@ -374,7 +411,8 @@ function runSession(q, mode = 'daily') {
   }
   const sayHint = (card) => h('p', 'small muted say-hint', card && card.ph ? '點空白處聽片語' : '點空白處聽單字・點例句聽例句');
 
-  function leave() { S.inSession = false; voice.stop(); keepAwake(false); saveMeta(); location.hash = ''; route(); }
+  const homeHash = mode === 'phrase' ? '#phrases' : '';
+  function leave() { S.inSession = false; voice.stop(); keepAwake(false); saveMeta(); location.hash = homeHash; route(); }
   function setProgress() { motion.bar(bar.firstChild, answeredCount / Math.max(1, total)); }
   function setCombo(n) {
     combo.textContent = n >= 2 ? `連對 ×${n}` : '';
@@ -418,7 +456,7 @@ function runSession(q, mode = 'daily') {
     if (eHtml) stage.append(h('div', null, eHtml).firstChild);
     const famHtml = familyHtml(card);
     if (famHtml) stage.append(h('div', null, famHtml).firstChild);
-    const rtHtml = rootHtml(card, roots(), isLearned);
+    const rtHtml = rootHtml(card, roots(), isLearned, cardParts);
     if (rtHtml) stage.append(h('div', null, rtHtml).firstChild);
     if (card.fix) stage.append(h('p', 'small muted', `註：${esc(card.fix)}`));
     motion.enter(p, [...stage.children].slice(1));
@@ -487,7 +525,7 @@ function runSession(q, mode = 'daily') {
       res.unsure = unsure;
       if (text) res.log.typed = text;
       if (overruled) res.log.over = true;
-      answeredCount++; setProgress(); noteActivity();
+      answeredCount++; setProgress(); noteActivity(S.cards[item.id]);
       persist(item.id, res.log);
       if (correct) { if (res.combo >= 3) sfx.combo(res.combo); else sfx.correct(); motion.correct(stage, input); }
       else if (unsure) sfx.tap();
@@ -549,7 +587,7 @@ function runSession(q, mode = 'daily') {
       const res = session.answer(item, { correct, rtMs, at: new Date(), unsure });
       if (!res) return;
       res.unsure = unsure;
-      answeredCount++; setProgress(); noteActivity();
+      answeredCount++; setProgress(); noteActivity(S.cards[item.id]);
       persist(item.id, res.log);
       if (!area.querySelector('.opt')) showOptions();       // gave up before the choices were shown
       area.querySelectorAll('.opt').forEach((n) => {
@@ -627,10 +665,10 @@ function runSession(q, mode = 'daily') {
     const mins = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
     const end = h('div', 'end');
     if (mode === 'test') return finishTest(st, acc, mins, end);
-    end.innerHTML = `<p class="kind">今天這輪完成</p><div class="score">0%</div><p class="muted">答對率</p>`
+    end.innerHTML = `<p class="kind">${mode === 'phrase' ? '片語這輪完成' : '今天這輪完成'}</p><div class="score">0%</div><p class="muted">答對率</p>`
       + `<div class="stats3"><div><b>${st.learned}</b><span class="small">新學會</span></div><div><b>${st.reviewed}</b><span class="small">複習</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`
       + `<p class="small muted">花了約 ${mins} 分鐘。連續 ${streak()} 天。</p>`;
-    const home = h('button', 'btn primary', '回首頁'); home.addEventListener('click', () => { location.hash = ''; route(); });
+    const home = h('button', 'btn primary', mode === 'phrase' ? '回片語講義' : '回首頁'); home.addEventListener('click', () => { location.hash = homeHash; route(); });
     end.append(home);
     stage.replaceChildren(end); topBar.remove();
     motion.finish(end, end.querySelector('.score'), acc, '%');
@@ -639,20 +677,20 @@ function runSession(q, mode = 'daily') {
 
   function finishTest(st, acc, mins, end) {
     const n = st.correct + st.wrong;
-    const typed = q.kind === 'type';
-    S.meta[typed ? 'lastType' : 'lastMix'] = { at: new Date().toISOString(), n, acc };
-    end.innerHTML = `<p class="kind">${typed ? '看英文打中文結果' : '全部混考結果'}</p><div class="score">0%</div><p class="muted">答對 ${st.correct} / ${n} 題，花了約 ${mins} 分鐘</p>`
-      + `<div class="stats3"><div><b>${st.wrong}</b><span class="small">答錯</span></div><div><b>${st.known}</b><span class="small">新字已會</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`;
+    const typed = q.kind === 'type', phr = q.tag === 'phrase';   // q.kind would change the question type
+    S.meta[typed ? 'lastType' : phr ? 'lastPhMix' : 'lastMix'] = { at: new Date().toISOString(), n, acc };
+    end.innerHTML = `<p class="kind">${typed ? '看英文打中文結果' : phr ? '片語混考結果' : '全部混考結果'}</p><div class="score">0%</div><p class="muted">答對 ${st.correct} / ${n} 題，花了約 ${mins} 分鐘</p>`
+      + `<div class="stats3"><div><b>${st.wrong}</b><span class="small">答錯</span></div><div><b>${st.known}</b><span class="small">${phr ? '新片語已會' : '新字已會'}</span></div><div><b>${st.best}</b><span class="small">最高連對</span></div></div>`;
     const wrong = [...new Set(st.wrongIds)].map((id) => S.cards[id]);
     if (wrong.length) {
       const box = h('div', 'card');
       box.style.textAlign = 'left';
-      box.append(h('b', null, '答錯的字（已學過的會提早再複習）'));
+      box.append(h('b', null, phr ? '答錯的片語（已學過的會提早再複習）' : '答錯的字（已學過的會提早再複習）'));
       wrong.forEach((c) => box.append(h('div', 'list-row', `<span class="en"><b>${esc(c.w)}</b></span><span class="small">${esc(meaningLabel(c))}</span>`)));
       end.append(box);
     }
-    const again = h('button', 'btn ghost', '再考一次'); again.addEventListener('click', () => { location.hash = typed ? '#type' : '#mix'; route(); });
-    const home = h('button', 'btn primary', '回首頁'); home.addEventListener('click', () => { location.hash = ''; route(); });
+    const again = h('button', 'btn ghost', '再考一次'); again.addEventListener('click', () => { location.hash = typed ? '#type' : phr ? '#phmix' : '#mix'; route(); });
+    const home = h('button', 'btn primary', phr ? '回片語講義' : '回首頁'); home.addEventListener('click', () => { location.hash = phr ? '#phrases' : ''; route(); });
     end.append(again, home);
     stage.replaceChildren(end); topBar.remove();
     motion.finish(end, end.querySelector('.score'), acc, '%');
@@ -662,42 +700,78 @@ function runSession(q, mode = 'daily') {
   next();
 }
 
-/* ---------- mixed test across all lessons ---------- */
+/* ---------- mixed test across all lessons (kind 'type': type the meaning; 'phrase': the phrase handout only) ---------- */
 function mixView(kind) {
-  const typed = kind === 'type';
-  const title = typed ? '看英文打中文' : '全部混考';
+  const typed = kind === 'type', phr = kind === 'phrase';
+  const title = typed ? '看英文打中文' : phr ? '片語混考' : '全部混考';
   const wrap = h('div', 'set');
-  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, title)); wrap.append(top);
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', phr ? '‹ 片語講義' : '‹ 首頁'); back.href = phr ? '#phrases' : '#'; top.append(back, h('h2', null, title)); wrap.append(top);
   const ids = (cs) => cs.map((c) => c.id);
   const learnedIds = ids(wordCards().filter(isLearned)), phIds = ids(phraseCards()), phLearned = ids(phraseCards().filter(isLearned));
   const pools = { all: ids(wordCards()), learned: learnedIds, ph: phIds, phl: phLearned };
-  const opt = { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
+  const opt = phr ? { scope: phLearned.length >= 10 ? 'phl' : 'ph', n: 20 } : { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
   const c1 = h('section', 'card');
   c1.append(h('p', null, typed
     ? '只給英文單字，你自己打出中文意思。意思相近就算對，可以用逗號打好幾個；系統判錯時可以按「我其實答對了」。每題只考一次。'
-    : '從全部單字隨機抽題，題型混合「看字選意思」與「例句填空」，每題只考一次。片語只考「看片語選意思」。'));
-  c1.append(row('出題範圍', learnedIds.length < 20 ? '學過 20 個字以上才能只考學過的' : null, seg('出題範圍', opt.scope,
-    [['all', `全部 ${pools.all.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : []),
-      ...(phIds.length ? [['ph', `片語 ${phIds.length} 個`]] : []), ...(phLearned.length >= 10 ? [['phl', `學過的片語 ${phLearned.length}`]] : [])], (v) => { opt.scope = v; })));
+    : phr ? '從片語講義隨機抽題，看片語選意思，每題只考一次。選項都是別的片語。'
+      : '從全部單字隨機抽題，題型混合「看字選意思」與「例句填空」，每題只考一次。'));
+  const choices = phr
+    ? [['ph', `全部片語 ${phIds.length} 個`], ...(phLearned.length >= 10 ? [['phl', `學過的片語 ${phLearned.length}`]] : [])]
+    : [['all', `全部 ${pools.all.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : [])];
+  const scopeNote = phr ? (phLearned.length < 10 ? '學過 10 個片語以上才能只考學過的' : null) : (learnedIds.length < 20 ? '學過 20 個字以上才能只考學過的' : null);
+  c1.append(row('出題範圍', scopeNote, seg('出題範圍', opt.scope, choices, (v) => { opt.scope = v; })));
   c1.append(row('題數', null, seg('題數', opt.n, [[20, '20'], [50, '50'], [100, '100']], (v) => { opt.n = v; })));
-  c1.append(h('p', 'small muted', '計分方式：學過的字照常算進複習排程，答錯會提早再考；還沒學的字答對，就當作你已經會了，不用再從頭學；答錯的新字之後照正常進度學。'));
+  c1.append(h('p', 'small muted', `計分方式：學過的${phr ? '片語' : '字'}照常算進複習排程，答錯會提早再考；還沒學的答對，就當作你已經會了，不用再從頭學；答錯的之後照正常進度學。`));
   wrap.append(c1);
   wrap.append(tapLabel('btn primary big-start', typed ? '開始' : '開始混考', () => {
     sfx.unlock();
     const pool = pools[opt.scope].slice();
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     const all = S.cards.every((c) => S.states[c.id] && S.states[c.id].s);
-    runSession({ due: [], fresh: [], sweep: [], test: pool.slice(0, opt.n), retention: all ? 0.95 : 0.9, ...(typed ? { kind: 'type' } : {}) }, 'test');
+    runSession({ due: [], fresh: [], sweep: [], test: pool.slice(0, opt.n), retention: all ? 0.95 : 0.9, ...(typed ? { kind: 'type' } : {}), ...(phr ? { tag: 'phrase' } : {}) }, 'test');
   }, { haptic: controlHaptic(S.settings.haptics) }));
-  const last = S.meta[typed ? 'lastType' : 'lastMix'];
+  const last = S.meta[typed ? 'lastType' : phr ? 'lastPhMix' : 'lastMix'];
   if (last) wrap.append(h('p', 'small muted', `上次：${new Date(last.at).toLocaleDateString('zh-TW')}，${last.n} 題答對 ${last.acc}%`));
+  return wrap;
+}
+
+/* ---------- the phrase handout (統測片語總整理): its own daily practice, apart from the words ---------- */
+const phraseQueue = () => buildQueue({ cards: phraseCards(), states: S.states, now: new Date(), settings: S.settings });
+function phraseView() {
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '片語講義')); wrap.append(top);
+  const q = phraseQueue();
+  const left = q.due.length + q.sweep.length + q.fresh.length, done = answeredToday(true);
+  voice.prefetch([...q.due.slice(0, 6), ...q.fresh.slice(0, 6)]);
+  const c1 = h('section', 'card');
+  c1.append(h('p', 'small muted', '統測片語總整理 160 項，重複的片語合併成一張卡。片語跟單字分開練：首頁的每日練習只有單字，片語的新卡和複習都在這裡。'));
+  c1.append(h('div', 'counts', `<div class="count"><span>到期複習</span><span class="num">${q.due.length}</span></div>`
+    + `<div class="count"><span>新片語</span><span class="num">${q.fresh.length}</span></div>`
+    + (q.sweep.length ? `<div class="count"><span>考前總複習</span><span class="num">${q.sweep.length}</span></div>` : '')
+    + `<div class="count"><span>今天已答</span><span class="num">${done}</span></div>`));
+  if (left) c1.append(tapLabel('btn primary big-start', `開始（約 ${estimateMinutes(q)} 分鐘）`, () => { sfx.unlock(); runSession(q, 'phrase'); }, { haptic: controlHaptic(S.settings.haptics) }));
+  else c1.append(h('p', null, S.settings.phrasePerDay ? '<b>今天的片語完成了。</b>明天再來。' : '<b>沒有到期的片語。</b>每天新片語設成 0，到「設定」可以打開。'));
+  c1.append(tapLabel('btn ghost', '片語混考', () => { location.hash = '#phmix'; }, { haptic: controlHaptic(S.settings.haptics) }));
+  wrap.append(c1);
+  const phs = phraseCards(), nPh = phs.length, phLearned = phraseLearnedCount();
+  const phRemain = nPh - phLearned, per = S.settings.phrasePerDay;
+  const phFinish = phRemain && per ? addDays(today(), Math.ceil(phRemain / per) - 1) : null;
+  const c2 = h('section', 'card');
+  c2.innerHTML = `<div class="top"><b>已學 <span class="num">${phLearned}</span> / <span class="num">${nPh}</span> 張</b></div>`
+    + `<div class="progress"><i style="width:${(phLearned / Math.max(1, nPh)) * 100}%"></i></div>`
+    + `<p class="small muted">${!phRemain ? '片語全部學完了。' : phFinish ? `照每天 ${per} 個新片語，預計 ${fmtDate(phFinish)} 學完。每天幾個可以到「設定」調整。` : '每天新片語設成 0，到「設定」可以打開。'}</p>`;
+  for (const [k, name] of Object.entries(PH_SECTION)) {
+    const cs = phs.filter((c) => c.ph === k), l = cs.filter(isLearned).length;
+    c2.insertAdjacentHTML('beforeend', `<div class="list-row"><span>${name}</span><span class="num small">${l} / ${cs.length}</span></div>`);
+  }
+  wrap.append(c2);
   return wrap;
 }
 
 /* ---------- 60-second sprint (practice only, does not change the schedule) ---------- */
 function runSprint() {
   S.inSession = true; keepAwake(true);
-  const learned = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s);
+  const learned = S.cards.filter((c) => !c.ph && S.states[c.id] && S.states[c.id].s);   // words; phrases have their own page
   const weight = (c) => { const m = S.states[c.id].m || {}; const r = median(m.rts || []) ?? 3000; return r / 1000 + (m.miss || 0); };
   const pool = learned.map((c) => ({ c, w: weight(c) }));
   const pick = () => { const tot = pool.reduce((a, b) => a + b.w, 0); let x = Math.random() * tot; for (const p of pool) { x -= p.w; if (x <= 0) return p.c; } return pool[0].c; };
@@ -764,7 +838,7 @@ const drillWords = (g) => g.cs.map((c) => (g.kind === 'root' ? rootMark(c.w, g.r
 // a group's words, the ones whose meanings overlap side by side (they never count against each other)
 function groupTable(b, missed) {
   const word = (c) => (b.kind === 'root' ? rootMark(c.w, b.rt[0]) : affixHtml(c.w, b.cs[0].w));
-  const rowOf = (c) => `<div class="fam-row${missed && missed.has(c.id) ? ' miss' : ''}" data-fam="${c.id}"><span class="en">${word(c)}</span><span>${esc(zhLabel(c))}</span></div>`;
+  const rowOf = (c) => `<div class="fam-row${missed && missed.has(c.id) ? ' miss' : ''}" data-fam="${c.id}"><span class="en">${word(c)}</span><span>${esc(zhLabel(c))}</span>${cardParts(c)}</div>`;
   const parts = meaningClusters(b.cs).map((cl) => (cl.length > 1 ? `<div class="same-mean"><div class="small muted">意思重疊（多半只差詞性），不會互相當錯誤選項</div>${cl.map(rowOf).join('')}</div>` : rowOf(cl[0])));
   return `<div class="family"><div class="small muted">點字可以聽發音${missed && missed.size ? '・紅色是這組答錯的' : ''}</div>${parts.join('')}</div>`;
 }
@@ -884,10 +958,10 @@ function runDrill(blocks, again) {
       if (q.type !== 'root' && voice.has(q.id)) voice.playWord(q.id);
       const fb = h('div', `fb${ok ? '' : ' bad'}`);
       fb.append(h('div', 'fb-head', `<b>${ok ? '答對' : '答錯'}</b>${!ok && q.type !== 'root' ? '<span class="small">　等一下會再考一次</span>' : ''}`));
-      if (q.type === 'root') fb.append(h('div', null, `字根 <b class="en">${esc(b.rt[0])}</b> 是「${esc(q.answer)}」`));
+      if (q.type === 'root') fb.append(h('div', null, `字根 <b class="en">${esc(b.rt[0])}</b> 是「${esc(q.answer)}」<div><b class="en">${esc(card.w)}</b>　${esc(zhLabel(card))}${cardParts(card)}</div>`));
       else {
-        fb.append(h('div', null, `<b class="en">${esc(card.w)}</b>　${esc(zhLabel(card))}`));
-        if (!ok) { const other = S.cards[o]; fb.append(h('div', 'small', `你選的 <b class="en">${esc(other.w)}</b> 是 ${esc(zhLabel(other))}`)); }
+        fb.append(h('div', null, `<b class="en">${esc(card.w)}</b>　${esc(zhLabel(card))}${cardParts(card)}`));
+        if (!ok) { const other = S.cards[o]; fb.append(h('div', 'small', `你選的 <b class="en">${esc(other.w)}</b> 是 ${esc(zhLabel(other))}${cardParts(other)}`)); }
       }
       stage.append(fb);
       dockBtn('下一題', nextQ);
@@ -1311,7 +1385,7 @@ function settingsView() {
     const setP = (n) => { st.phrasePerDay = Math.max(0, Math.min(20, n)); pout.textContent = st.phrasePerDay; saveSettings(); };
     pm.addEventListener('click', () => setP(st.phrasePerDay - 1)); pp.addEventListener('click', () => setP(st.phrasePerDay + 1));
     pstep.append(pm, pout, pp);
-    c1.append(row('每天新片語數', `片語講義共 ${phraseCards().length} 張卡，跟新字分開算；5 個約 2 個月學完，設成 0 就暫停`, pstep));
+    c1.append(row('每天新片語數', `片語講義共 ${phraseCards().length} 張卡，在首頁「片語講義」裡練，跟單字分開；5 個約 2 個月學完，設成 0 就暫停`, pstep));
   }
   c1.append(row('作答方式', '先想再選：先在心裡說出意思再看選項', seg('作答方式', st.mode, [['think', '先想再選'], ['direct', '直接選']], (v) => { st.mode = v; saveSettings(); })));
   c1.append(row('答對自動下一題', '1 秒後自動跳；答錯一定停下來看', (() => { const i = h('input', 'switch-input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.checked = st.autoNext; i.addEventListener('change', () => { st.autoNext = i.checked; saveSettings(); }); return i; })()));

@@ -28,19 +28,19 @@ export function rootMark(w, r) {
   return esc(w);
 }
 
-const row = (c, me, en) => `<div class="fam-row${me ? ' me' : ''}" data-fam="${c.id}"><span class="en">${en}</span>`
-  + `<span class="pos">${esc(c.senses[0].pos)}</span><span>${esc(c.senses[0].zh.join('；'))}</span></div>`;
+const row = (c, me, en, extra = '') => `<div class="fam-row${me ? ' me' : ''}" data-fam="${c.id}"><span class="en">${en}</span>`
+  + `<span class="pos">${esc(c.senses[0].pos)}</span><span>${esc(c.senses[0].zh.join('；'))}</span>${extra}</div>`;
 
 /**
  * Learn-card box for a word with a shared root: the root, its meaning, and only the words of that root already learned
- * (the others come at least 3 days apart, so they are counted, not shown).
+ * (the others come at least 3 days apart, so they are counted, not shown). partsOf(card) adds a line with each word's parts.
  */
-export function rootHtml(card, idx, isLearned) {
+export function rootHtml(card, idx, isLearned, partsOf = () => '') {
   if (!card.rt) return '';
   const [r, zh] = card.rt;
   const sib = (idx.get(rootKey(card)) || []).filter((c) => c.id !== card.id);
   const known = sib.filter(isLearned), rest = sib.length - known.length;
-  const rows = [card, ...known].map((c) => row(c, c.id === card.id, rootMark(c.w, r))).join('');
+  const rows = [card, ...known].map((c) => row(c, c.id === card.id, rootMark(c.w, r), partsOf(c))).join('');   // partsOf: every part of the word explained
   const more = rest ? `<div class="small muted">還有 ${rest} 個同字根的字，至少隔 3 天才出，免得一起學搞混</div>` : '';
   return `<div class="family"><div class="small muted">字根 <b class="en">${esc(r)}</b> 是「${esc(zh)}」${known.length ? '，你學過的同字根字：' : ''}</div>${rows}${more}</div>`;
 }
