@@ -609,6 +609,38 @@ test('typed answers: a phrase meaning with a gap (使…失望, 因為…) match
   assert.equal(judgeTyped(turnDown, '接受').ok, false);
 });
 
+test('typed answers: near-synonyms (zhOk) count only as whole words, never the opposite', () => {
+  const obtain = { ph: 'syn', senses: [{ pos: '', zh: ['獲得'] }], zhOk: ['得到', '取得', '跟…聯絡', '找'] };
+  assert.equal(judgeTyped(obtain, '得到').ok, true);                 // 得 is a filler, so 得到 never shared a pair with 獲得
+  assert.equal(judgeTyped(obtain, '得到').near, true);
+  assert.equal(judgeTyped(obtain, '獲得').near, undefined);          // the card's own meaning comes first
+  assert.equal(judgeTyped(obtain, '取得了').hit, '取得');
+  assert.equal(judgeTyped(obtain, '到').ok, false);                  // a piece of a listed word is not enough
+  assert.equal(judgeTyped(obtain, '跟老師聯絡').hit, '跟…聯絡');
+  assert.equal(judgeTyped(obtain, '聯絡').ok, false);
+  assert.equal(judgeTyped(obtain, '找').ok, true);
+  assert.equal(judgeTyped(obtain, '找到').ok, false);                // one-character words only on their own
+  assert.equal(judgeTyped(obtain, '沒得到').ok, false);
+  const turnDown = { ph: 'syn', senses: [{ pos: '', zh: ['拒絕'] }], zhOk: ['不接受'] };
+  assert.equal(judgeTyped(turnDown, '不接受').ok, true);
+  assert.equal(judgeTyped(turnDown, '接受').ok, false);
+});
+
+test('typed answers: an answer that adds or drops 不/沒/無 is the opposite', () => {
+  const legal = { senses: [{ pos: 'adj.', zh: ['合法的'] }] };
+  const illegal = { senses: [{ pos: 'adj.', zh: ['不合法的'] }] };
+  const possible = { senses: [{ pos: 'adj.', zh: ['可能的'] }] };
+  const perfect = { senses: [{ pos: 'adj.', zh: ['完美的'] }] };
+  const whatever = { senses: [{ pos: 'pron.', zh: ['無論什麼'] }] };
+  assert.equal(judgeTyped(legal, '不合法').ok, false);
+  assert.equal(judgeTyped(illegal, '合法的').ok, false);
+  assert.equal(judgeTyped(illegal, '違法，不合法').hit, '不合法的');
+  assert.equal(judgeTyped(possible, '不可能').ok, false);
+  assert.equal(judgeTyped(possible, '有可能').ok, true);
+  assert.equal(judgeTyped(perfect, '完美無瑕').ok, true);            // 無瑕, 非常, 無論 do not turn the meaning round
+  assert.equal(judgeTyped(whatever, '不論什麼').ok, true);
+});
+
 test('session: typing the meaning is its own mode; daily and mixed sessions never ask it', () => {
   const cards = makeCards(60);
   const t = createSession({ cards, states: {}, queue: { due: [], fresh: [], sweep: [], test: [1, 2, 3, 4], kind: 'type' }, settings: base, now: NOW, rng: seeded(3) });

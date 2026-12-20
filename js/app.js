@@ -1,19 +1,19 @@
-import { createStore } from './store.js?v=mxw133vg';
-import { decryptBundle } from './crypto.js?v=mxw133vg';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxw133vg';
-import { createSession } from './session.js?v=mxw133vg';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxw133vg';
-import { sfx } from './sfx.js?v=mxw133vg';
-import { voice } from './audio.js?v=mxw133vg';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxw133vg';
-import { meaningLabel, pickOptions } from './options.js?v=mxw133vg';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxw133vg';
-import { motion } from './motion.js?v=mxw133vg';
-import { playIntro } from './intro.js?v=mxw133vg';
-import { variants, sentKey } from './sent.js?v=mxw133vg';
-import { judgeTyped } from './typed.js?v=mxw133vg';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxw133vg';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock, lookupWord } from './reading.js?v=mxw133vg';
+import { createStore } from './store.js?v=mxw20ewk';
+import { decryptBundle } from './crypto.js?v=mxw20ewk';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxw20ewk';
+import { createSession } from './session.js?v=mxw20ewk';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxw20ewk';
+import { sfx } from './sfx.js?v=mxw20ewk';
+import { voice } from './audio.js?v=mxw20ewk';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxw20ewk';
+import { meaningLabel, pickOptions } from './options.js?v=mxw20ewk';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxw20ewk';
+import { motion } from './motion.js?v=mxw20ewk';
+import { playIntro } from './intro.js?v=mxw20ewk';
+import { variants, sentKey } from './sent.js?v=mxw20ewk';
+import { judgeTyped } from './typed.js?v=mxw20ewk';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxw20ewk';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock, lookupWord } from './reading.js?v=mxw20ewk';
 
 const DEFAULTS = { newPerDay: 25, phrasePerDay: 5, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
@@ -558,7 +558,7 @@ function runSession(q, mode = 'daily') {
       input.disabled = true; send.remove(); idk.remove();
       if (giveUp) return commit(false, true, rtMs, '');
       const j = judgeTyped(card, text);
-      if (j.ok) return commit(true, false, rtMs, text, j.hit);
+      if (j.ok) return commit(true, false, rtMs, text, j.hit, false, !!j.near);
       // judged wrong: show the meanings and let the learner overrule before it is saved
       const box = h('div', 'fb bad');
       box.append(h('div', 'fb-head', '<b>看起來不太對</b><span class="small muted">比對的是卡片上的中文，同義的說法可能比對不到</span>'));
@@ -574,7 +574,7 @@ function runSession(q, mode = 'daily') {
       motion.feedback(box);
     }
 
-    function commit(correct, unsure, rtMs, text, hit = null, overruled = false) {
+    function commit(correct, unsure, rtMs, text, hit = null, overruled = false, near = false) {
       const res = session.answer(item, { correct, rtMs, at: new Date(), unsure });
       if (!res) return;
       res.unsure = unsure;
@@ -587,7 +587,7 @@ function runSession(q, mode = 'daily') {
       else { sfx.wrong(); motion.wrong(stage, input); }
       setCombo(res.combo);
       if (S.settings.speak === 'after') { if (correct && S.settings.autoNext) voice.playWord(item.id); else voice.playAll(item.id, sk); }
-      item.typed = text ? { text, hit, overruled } : null;
+      item.typed = text ? { text, hit, overruled, near } : null;
       feedback(item, res, null, rtMs, null);
     }
   }
@@ -668,7 +668,7 @@ function runSession(q, mode = 'daily') {
       : item.role === 'test' ? '記下來了，考完會列出來' : res.unsure ? '沒關係，看一下答案，等一下再考一次' : speedLabel(false, res.rating);
     fb.append(h('div', 'fb-head', `<b>${res.correct ? '答對' : res.unsure ? '想不起來' : '答錯'}</b>${res.unsure ? '' : `<span class="num">${(rtMs / 1000).toFixed(1)} 秒</span>${split ? `<span class="small muted">想 ${(split.think / 1000).toFixed(1)}＋選 ${(split.pick / 1000).toFixed(1)}</span>` : ''}`}<span class="small muted">${note}</span>`));
     if (item.kind !== 'recog') fb.append(h('div', null, `<b class="en" data-say="w">${headHtml(card)}</b>　${esc(meaningLabel(card))}`));
-    if (item.typed) fb.append(h('div', 'small', `你打的：${esc(item.typed.text)}${item.typed.hit ? `　（對到「${esc(item.typed.hit)}」）` : item.typed.overruled ? '　（你判定為答對）' : ''}`));
+    if (item.typed) fb.append(h('div', 'small', `你打的：${esc(item.typed.text)}${item.typed.hit ? `　（對到${item.typed.near ? '相近說法' : ''}「${esc(item.typed.hit)}」）` : item.typed.overruled ? '　（你判定為答對）' : ''}`));
     if (sen) fb.append(h('div', 'en', markSentence(sen.s, sen.t)));
     if (sen) fb.append(h('div', 'small muted', esc(sen.zh) + senseTag(sen)));
     fb.querySelectorAll(':scope > .en, :scope > .small.muted').forEach((n) => { n.dataset.say = 's'; });
@@ -776,7 +776,7 @@ function mixView(kind) {
   const opt = phr ? { scope: phLearned.length >= 10 ? 'phl' : 'ph', n: 20 } : { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
   const c1 = h('section', 'card');
   c1.append(h('p', null, typed
-    ? `只給英文${phr ? '片語' : '單字'}，你自己打出中文意思。意思相近就算對，可以用逗號打好幾個；系統判錯時可以按「我其實答對了」。每題只考一次。${phr ? '從片語講義隨機抽題。' : ''}`
+    ? `只給英文${phr ? '片語' : '單字'}，你自己打出中文意思。意思相近就算對，可以用逗號打好幾個；系統判錯時可以按「我其實答對了」。每題只考一次。${phr ? '從片語講義隨機抽題；除了卡片上的中文，也收了意思相近的說法（App 自己整理的）。' : ''}`
     : phr ? '從片語講義隨機抽題，看片語選意思，每題只考一次。選項都是別的片語。'
       : '從全部單字隨機抽題，題型混合「看字選意思」與「例句填空」，每題只考一次。'));
   const choices = phr
