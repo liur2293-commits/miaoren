@@ -2,7 +2,7 @@
    One column, phone first; the session screen fills the viewport. */
 :root {
   --paper: #F2F4F7; --sheet: #FFFFFF; --ink: #1D2126; --muted: #5A6270; --line: #D6DBE2;
-  --mark: #C4334B; --mark-soft: #FBE5E9; --ok: #16804E; --ok-soft: #DCF2E5; --warn: #9A6210; --warn-soft: #FAEED6;
+  --mark: #C4334B; --mark-soft: #FBE5E9; --ok: #16804E; --ok-soft: #DCF2E5; --warn: #9A6210; --warn-soft: #FAEED6; --unk: #FDE58A;
   --f-en: -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
   --f-zh: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   --f-num: ui-monospace, "SF Mono", "SFMono-Regular", Consolas, monospace;
@@ -14,7 +14,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #13161A; --sheet: #1B1F25; --ink: #E6E9ED; --muted: #9EA6B2; --line: #313741;
-    --mark: #F07B90; --mark-soft: #3B2329; --ok: #4CC48A; --ok-soft: #153225; --warn: #E3AA4D; --warn-soft: #382D17;
+    --mark: #F07B90; --mark-soft: #3B2329; --ok: #4CC48A; --ok-soft: #153225; --warn: #E3AA4D; --warn-soft: #382D17; --unk: #5C4810;
     color-scheme: dark;
   }
 }
@@ -82,7 +82,7 @@ p { margin: 0; }
 .big-start { min-height: 64px; font-size: 1.15rem; }
 .progress { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
 .progress > i { display: block; height: 100%; background: var(--ink); border-radius: 5px; }
-.nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
 .nav .btn { min-height: 48px; font-weight: 500; }
 
 /* session */
@@ -234,3 +234,35 @@ details.groups .list-row .en b { color: var(--mark); }
 .r-gloss .list-row { grid-template-columns: minmax(5.5em, auto) minmax(0, 1fr); align-items: baseline; }
 .r-gloss .list-row .small { text-align: right; }
 .lw-row { cursor: pointer; }
+
+/* reading tests: every word can be tapped to mark it 不會 (yellow) */
+.tw { cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.tw.unk, .lw.unk { background: var(--unk); color: var(--ink); box-shadow: 0 0 0 2px var(--unk); text-decoration-color: var(--warn); }
+.r-tip { padding: 8px 12px; border-radius: 10px; background: var(--warn-soft); text-align: left; }
+.r-opt { cursor: default; }
+.tw-row { cursor: pointer; }
+.tw-row.off { opacity: .45; }
+.tw-row.off .en { text-decoration: line-through; }
+/* the tapped word's meaning, at the bottom of the screen */
+.wsheet { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: min(560px, 100%); z-index: 30; background: var(--sheet); border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .14); padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 14px) max(16px, env(safe-area-inset-left, 0px)); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.wsheet .ws-head { line-height: 1.5; }
+.wsheet .ws-head .en { font-size: 1.3rem; }
+.wsheet > .btn { grid-column: 1 / -1; }
+/* phrase cards */
+.word.phrase { font-size: clamp(1.6rem, 7.5vw, 2.3rem); line-height: 1.2; }
+.word.phrase.long { font-size: clamp(1.3rem, 6vw, 1.8rem); }
+.word.phrase .alt { display: block; }
+.word.phrase .sep { font-size: .6em; color: var(--muted); font-weight: 600; }
+.phrase-info .fam-row .en { min-width: 0; }
+.ph-warn { color: var(--warn); }
+/* 生字本 */
+.list-row.vb { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.list-row.tap { cursor: pointer; }
+/* 片語拆解 */
+.px .px-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px dashed var(--line); }
+.px .px-row:first-of-type { border-top: 0; }
+.px .px-t { font-weight: 700; font-size: 1.02rem; margin-right: 8px; }
+.px .px-o { line-height: 1.5; }
+.px .px-sub { margin-top: 6px; }
+.px .px-note { margin-top: 6px; line-height: 1.5; }
+.px details.ety-o > .px-row:first-of-type { border-top: 1px dashed var(--line); }

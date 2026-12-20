@@ -18,6 +18,12 @@ A test file:
 Every word form that matches a list word becomes a mark [form, card id]; the app underlines it after the test
 when that word is learned.
 
+Word lookup (lx): every word a test shows can be tapped in the app (to mark it 不會 and see its meaning after the test).
+Each test gets lx = {word form (lower case): entry}: a card id (number) for a list word, "g <base form>" for a word in the
+test's glossary, "b <base form>" for a word in ../private/reading/gloss-basic.json (CEEC 1-2 basic words and the few other
+words a test leaves unglossed, written for this purpose: a general meaning, not the sense of one sentence; tools/encrypt.mjs
+puts the file in the bundle as gloss), or "n" for a name.
+
 Coverage (tools/lexis.py): the passages' words are sorted into always known (CEEC 大考 level 1-2, names, words glossed in
 place like real 統測 papers do), list words (known once learned in the app) and hard words (CEEC 3-6 or beyond, not on the
 list: never counted as known). Each test gets cov = {n, fixed, cards: [[id, count]]} and hard = [[word, 中文]]; the app
@@ -201,6 +207,36 @@ def profile(test, byw, ceec):
     return cov, list(hard.values()), sorted(set(missing)), parts
 
 
+def word_index(test, byw, ceec, basic):
+    """lx for the app: what every word form shown in the test is. Returns (lx, forms with no entry)."""
+    skip = {x.lower() for x in test.get('nomark', [])}
+    gl = {k.lower(): v for k, v in test.get('glossary', {}).items()}
+    lx, missing = {}, []
+    for txt in texts(test):
+        for tok, kind, ref in lexis.classify(txt, byw, ceec, skip):
+            k = tok.lower().replace('’', "'")
+            if kind == 'num' or k in lx:
+                continue
+            t = lexis.norm(tok)
+            out, adj, ly = lexis.inflections(t)
+            card = None
+            if k not in skip and t not in skip:
+                card = lemma(tok, byw) or next((byw[x] for x in out if x in byw), None) \
+                    or next((byw[x] for x in adj + ly if x in byw and lexis.is_adj(byw[x])), None)
+            if card:
+                lx[k] = card['id']
+                continue
+            cands = [t, *out, *adj, *ly, lexis.base_form(tok, ceec)]
+            hit = next(('g ' + c for c in cands if c in gl), None) or next(('b ' + c for c in cands if c in basic), None)
+            if hit:
+                lx[k] = hit
+            elif kind == 'name':
+                lx[k] = 'n'
+            else:
+                missing.append(lexis.base_form(tok, ceec))
+    return lx, missing
+
+
 def unlock_at(cov, rank, allow=0.02):
     """Learned words needed, in the predicted learning order, before the test opens."""
     need = sorted((rank.get(i, 10 ** 6), c) for i, c in cov['cards'])
@@ -216,6 +252,9 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8')
     cards, byw = load_cards()
     ceec = json.load(open(os.path.join(PRIV, 'build', 'ceec.json'), encoding='utf-8'))
+    bpath = os.path.join(PRIV, 'reading', 'gloss-basic.json')
+    basic = json.load(open(bpath, encoding='utf-8')) if os.path.exists(bpath) else {}
+    nolex = set()
     rank = {}
     if '--order' in sys.argv:            # predicted learning order (a simulation of js/queue.js), for the report only
         order = json.load(open(sys.argv[sys.argv.index('--order') + 1], encoding='utf-8'))
@@ -236,6 +275,8 @@ def main():
         if missing:
             bad = True
             print(os.path.basename(f), 'ERRORS: no glossary entry for', ', '.join(missing))
+        t['lx'], lxmiss = word_index(t, byw, ceec, basic)
+        nolex.update(lxmiss)
         tests.append(t)
         nq = sum(len(p['qs']) for p in t['parts'])
         ans = ''.join('ABCD'[q['ans']] for p in t['parts'] for q in p['qs'])
@@ -261,6 +302,9 @@ def main():
             for k, i in sorted(m.items(), key=lambda x: x[1]):
                 c = cards[i]
                 print(f"    {k:16} -> {c['w']:16} {'; '.join(s.get('pos', '') + ' ' + '、'.join(s.get('zh', [])) for s in c['senses'])}")
+    if nolex:
+        bad = True
+        print('ERRORS: no meaning for these words in gloss-basic.json:', ' '.join(sorted(nolex)))
     if bad: sys.exit(1)
     ids = [t['id'] for t in tests]
     if len(set(ids)) != len(ids): sys.exit('duplicate test id')

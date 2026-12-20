@@ -1,13 +1,15 @@
 """Generate word and sentence recordings with Kokoro (local, offline).
 
 Run with the Python that has kokoro-onnx (the lemo-opuscar venv):
-  C:/Users/user/lemo-opuscar/.venv/Scripts/python.exe tools/tts_gen.py words|sentences|stress [--force]
+  C:/Users/user/lemo-opuscar/.venv/Scripts/python.exe tools/tts_gen.py words|sentences|phrases|stress [--force]
 
 - Words: voice af_bella, speed 0.9. A word whose stress or sound changes with its part of speech
   (present, record, excuse ...) gets two files: `w` for the first listed sense, `w2` for the other.
   The verb form comes from how espeak reads "to <word>", the noun/adjective form from "the <word>".
 - Sentences: voice am_michael, speed 0.95. First sentences (private/sentences) are key `s`; the second and third
   (private/sentences-extra, v = 1, 2) are `s2` and `s3`.
+- Phrases (private/build/phrases.json, tools/build_phrases.py): voice af_bella, speed 0.9, the card's `say` text
+  (alternatives read as a list), key `w`. The file name carries a hash of the text, so a corrected line is read again.
 - stress: lists the sentences whose word changes stress with its part of speech, with espeak's phonemes, to check by ear/eye;
   a wrong one goes into SENT_PH_FIX / SENT_PH_FIX_X.
 - Output: app/a/<opaque name>.mp3 (48 kbps mono) and private/build/audio-map.json {id: {w, w2?, s, s2?, s3?}}.
@@ -167,6 +169,20 @@ def main():
                 json.dump(amap, open(MAP, 'w', encoding='utf-8')); print(done, 'files')
         open(os.path.join(PRIV, 'build', 'heteronyms.txt'), 'w', encoding='utf-8').write('\n'.join(report))
         print(f'{len(report)} words with two pronunciations (see private/build/heteronyms.txt)')
+    elif what == 'phrases':
+        for c in json.load(open(os.path.join(PRIV, 'build', 'phrases.json'), encoding='utf-8')):
+            e = amap.setdefault(str(c['id']), {})
+            f = name(s, c['id'], 'p:' + hashlib.sha1(c['say'].encode()).hexdigest()[:8])
+            if not force and e.get('w') == f and os.path.exists(os.path.join(APP, f)):
+                continue
+            a, sr = k.create(c['say'], voice=WORD_VOICE, speed=0.9, lang='en-us')
+            to_mp3(trim(a, sr), sr, os.path.join(APP, f))
+            old = e.get('w')
+            if old and old != f and os.path.exists(os.path.join(APP, old)):
+                os.remove(os.path.join(APP, old))
+            e['w'] = f; done += 1
+            if done % 50 == 0:
+                json.dump(amap, open(MAP, 'w', encoding='utf-8')); print(done, 'files', flush=True)
     elif what == 'stress':
         import glob, re
         for fpath in sorted(glob.glob(os.path.join(PRIV, 'sentences', '*.json'))) + sorted(glob.glob(os.path.join(PRIV, 'sentences-extra', '*.json'))):

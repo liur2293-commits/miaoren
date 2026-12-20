@@ -9,7 +9,7 @@ import { encryptBundle, decryptBundle } from '../js/crypto.js';
 import { createStore } from '../js/store.js';
 import { createSession } from '../js/session.js';
 import { variants, nextVariant, sentKey } from '../js/sent.js';
-import { readingStatus, coverage, pct, ALLOW, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from '../js/reading.js';
+import { readingStatus, coverage, pct, ALLOW, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock, lookupWord, wordKey } from '../js/reading.js';
 
 const POS = ['n.', 'v.', 'adj.', 'adv.'];
 function makeCards(n) {
@@ -619,4 +619,62 @@ test('session: upcoming lists the next cards still to answer, each once', () => 
   s.answer(first, { correct: true, rtMs: 1500, at: NOW });
   s.next();
   assert.deepEqual(s.upcoming(10), [6, 7, 8, 9]);
+});
+
+/* ---------- phrases (片語講義) and words marked 不會 in reading tests ---------- */
+function withPhrases(nWords, nPhrases, pg) {
+  const cards = makeCards(nWords);
+  for (let i = 0; i < nPhrases; i++) {
+    cards.push({ id: nWords + i, w: 'phrase ' + i, eq: 'eq' + i, unit: 0, ph: pg ? 'mix' : 'syn', pg: pg ? pg(i) : undefined, pk: String(i + 1),
+      senses: [{ pos: '', zh: ['片語意思' + i] }], conf: [], fam: [], cat: [], g: 100000 + i, gi: 0 });
+  }
+  return cards;
+}
+
+test('queue: phrases have their own daily quota and do not use up the new-word quota', () => {
+  const cards = withPhrases(100, 30);
+  const q = buildQueue({ cards, states: {}, now: NOW, settings: { ...base, phrasePerDay: 5 } });
+  assert.equal(q.fresh.filter((id) => id < 100).length, 25);
+  assert.deepEqual(q.fresh.filter((id) => id >= 100), [100, 101, 102, 103, 104]);
+  assert.equal(q.freshPhrases, 5);
+  const states = { 100: { s: review(null, 3, NOW), m: { first: TODAY } }, 101: { s: review(null, 3, NOW), m: { first: TODAY } } };
+  const q2 = buildQueue({ cards, states, now: NOW, settings: { ...base, phrasePerDay: 5 } });
+  assert.equal(q2.freshPhrases, 3);
+  assert.equal(q2.fresh.filter((id) => id < 100).length, 25);
+  assert.equal(buildQueue({ cards, states: {}, now: NOW, settings: { ...base, phrasePerDay: 0 } }).freshPhrases, 0);
+});
+
+test('queue: words marked 不會 come first among new words', () => {
+  const cards = makeCards(100);
+  const q = buildQueue({ cards, states: {}, now: NOW, settings: base, prio: [80, 90] });
+  assert.deepEqual(q.fresh.slice(0, 2), [80, 90]);
+  assert.equal(q.fresh.length, 25);
+});
+
+test('options: a phrase is asked among phrases, a verb-group phrase among its own group first', () => {
+  const cards = withPhrases(200, 40, (i) => (i < 8 ? 'look' : 'take'));
+  const rng = seeded(11);
+  for (let k = 0; k < 30; k++) {
+    const opts = pickOptions(cards[200], 'recog', { cards, states: {}, rng });
+    assert.equal(opts.length, 4);
+    for (const o of opts) { assert.ok(cards[o.id].ph, 'only phrases'); assert.equal(cards[o.id].pg, 'look'); }
+  }
+  const w = pickOptions(cards[5], 'recog', { cards, states: {}, rng });
+  assert.ok(w.every((o) => !cards[o.id].ph), 'a word never gets phrase choices');
+  assert.equal(meaningLabel(cards[200]), '片語意思0');
+});
+
+test('reading: tap mode wraps every word, marks 不會 words, and looks words up', () => {
+  const html = markText('Attended a rapid class.', { marks: RT.marks, isLearnedId: (id) => id === 3, tap: true, unk: new Set(['rapid']) });
+  assert.match(html, /<b class="lw tw" data-w="attended" data-id="3">Attended<\/b>/);
+  assert.match(html, /<span class="tw unk" data-w="rapid">rapid<\/span>/);
+  assert.match(html, /<span class="tw" data-w="a">a<\/span>/);
+  assert.equal(wordKey('Teacher’s'), "teacher's");
+  const t = { lx: { attended: 3, apron: 'g apron', plans: 'b plan', maria: 'n', zzz: 'b nothing' }, glossary: { apron: '圍裙' } };
+  assert.deepEqual(lookupWord(t, 'attended'), { kind: 'card', id: 3 });
+  assert.deepEqual(lookupWord(t, 'apron'), { kind: 'gloss', base: 'apron', zh: '圍裙', basic: false });
+  assert.deepEqual(lookupWord(t, 'plans', { plan: '計畫' }), { kind: 'gloss', base: 'plan', zh: '計畫', basic: true });
+  assert.deepEqual(lookupWord(t, 'maria'), { kind: 'name' });
+  assert.equal(lookupWord(t, 'zzz', {}), null);
+  assert.equal(lookupWord(t, 'missing'), null);
 });

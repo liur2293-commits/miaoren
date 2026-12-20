@@ -64,23 +64,46 @@ export function wordsUsed(test, isLearnedId) {
   return { ids, learned: ids.filter(isLearnedId), todo };
 }
 
+/** The key a word form is looked up under in a test's lx (tools/build_reading.py): lower case, straight apostrophe. */
+export const wordKey = (w) => String(w).toLowerCase().replace(/’/g, "'");
+
 /**
  * Escape a text for the page. A blank [[n]] becomes blank(n); with `marks`, a learned list word becomes
  * <b class="lw" data-id>, so the result screen shows which words of the passage came from practice.
+ * With `tap`, every word becomes <span class="tw" data-w="key"> (a learned list word: <b class="lw tw">), so any word can
+ * be tapped; words whose key is in `unk` (marked 不會) also get the class unk.
  */
-export function markText(text, { marks = null, isLearnedId = () => false, blank = (n) => `<span class="blank">${n}</span>` } = {}) {
+export function markText(text, { marks = null, isLearnedId = () => false, blank = (n) => `<span class="blank">${n}</span>`, tap = false, unk = null } = {}) {
   const map = marks instanceof Map ? marks : new Map(marks || []);
   return String(text).split(/\[\[(\d+)\]\]/).map((piece, k) => {
     if (k % 2) return blank(Number(piece));
     let out = '', last = 0;
     for (const m of piece.matchAll(WORD)) {
-      const id = map.get(m[0].toLowerCase().replace('’', "'"));
-      if (id == null || !isLearnedId(id)) continue;
-      out += esc(piece.slice(last, m.index)) + `<b class="lw" data-id="${id}">${esc(m[0])}</b>`;
+      const key = wordKey(m[0]);
+      const id = map.get(key);
+      const lw = id != null && isLearnedId(id);
+      if (!lw && !tap) continue;
+      const u = tap && unk && unk.has(key) ? ' unk' : '';
+      const attrs = `${tap ? ` data-w="${esc(key)}"` : ''}${lw ? ` data-id="${id}"` : ''}`;
+      out += esc(piece.slice(last, m.index)) + (lw ? `<b class="lw${tap ? ' tw' : ''}${u}"${attrs}>${esc(m[0])}</b>` : `<span class="tw${u}"${attrs}>${esc(m[0])}</span>`);
       last = m.index + m[0].length;
     }
     return out + esc(piece.slice(last));
   }).join('');
+}
+
+/**
+ * What a tapped word is, from the test's lx: {kind: 'card', id} for a list word, {kind: 'gloss', base, zh} for a word with a
+ * meaning (the test's glossary, or the shared basic-word meanings), {kind: 'name'} for a name, or null (no entry).
+ */
+export function lookupWord(test, key, gloss = {}) {
+  const e = test.lx && test.lx[key];
+  if (e == null) return null;
+  if (typeof e === 'number') return { kind: 'card', id: e };
+  if (e === 'n') return { kind: 'name' };
+  const base = e.slice(2);
+  const zh = e[0] === 'g' ? (test.glossary || {})[base] : gloss[base];
+  return zh ? { kind: 'gloss', base, zh, basic: e[0] === 'b' } : null;
 }
 
 /** One body block as HTML; `mt` marks a text (see markText). */

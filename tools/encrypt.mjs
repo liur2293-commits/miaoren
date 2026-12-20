@@ -2,7 +2,7 @@
 //   MIAOREN_PW=... node tools/encrypt.mjs            (run from app/)
 // Reads ../private/build/cards.json, ../private/build/groups.json (word families, from tools/build_groups.py),
 // ../private/sentences/*.json (first sentence of each word), ../private/sentences-extra/*.json (sentences 2 and 3, field v = 1 or 2)
-// ../private/build/audio-map.json and ../private/build/reading.json (if present).
+// ../private/build/audio-map.json, ../private/build/reading.json and ../private/build/phrases.json (tools/build_phrases.py; if present).
 // Writes data/bundle.bin. Plain data never enters this (public) folder.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -22,6 +22,11 @@ const epath = join(priv, 'build', 'etym.json');
 const ety = existsSync(epath) ? JSON.parse(readFileSync(epath, 'utf8')) : {};
 const cards = JSON.parse(readFileSync(join(priv, 'build', 'cards.json'), 'utf8')).map(({ src, ...c }) => ({ ...c, ...(groups[c.id] || {}), ...(ety[c.id] ? { ety: ety[c.id] } : {}) }));
 if (Object.keys(groups).length && Object.keys(groups).length !== cards.length) throw new Error('groups.json does not match cards.json: run tools/build_groups.py');
+// phrase cards (統測片語總整理) come after the words, ids continuing from the last word
+const ppath = join(priv, 'build', 'phrases.json');
+const phrases = existsSync(ppath) ? JSON.parse(readFileSync(ppath, 'utf8')) : [];
+phrases.forEach((p, i) => { if (p.id !== cards.length + i) throw new Error(`phrase ${p.w}: id ${p.id}, expected ${cards.length + i}`); });
+cards.push(...phrases.map(({ say, ...p }) => p));        // say: what the recording reads (tools/tts_gen.py)
 // sentences[id] = [first, second, third]: the app shows them in turn
 const sentences = {};
 const read = (dir) => (existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith('.json')).sort() : []).flatMap((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
@@ -37,11 +42,14 @@ const audio = existsSync(amap) ? JSON.parse(readFileSync(amap, 'utf8')) : {};
 // mock reading tests (tools/build_reading.py), opened by learned-word count
 const rpath = join(priv, 'build', 'reading.json');
 const reading = existsSync(rpath) ? JSON.parse(readFileSync(rpath, 'utf8')) : [];
-const bundle = { v: 1, builtAt: new Date().toISOString(), cards, sentences, audio, reading };
+// meanings of the basic words in the reading tests (tests point to them from lx: "b <word>")
+const gpath2 = join(priv, 'reading', 'gloss-basic.json');
+const gloss = existsSync(gpath2) ? JSON.parse(readFileSync(gpath2, 'utf8')) : {};
+const bundle = { v: 1, builtAt: new Date().toISOString(), cards, sentences, audio, reading, gloss };
 const buf = await encryptBundle(bundle, pw);
 const back = await decryptBundle(buf, pw);
 if (back.cards.length !== cards.length) throw new Error('round trip failed');
 mkdirSync(join(here, '..', 'data'), { recursive: true });
 writeFileSync(join(here, '..', 'data', 'bundle.bin'), Buffer.from(buf));
 const nSent = Object.values(sentences).reduce((n, a) => n + a.length, 0);
-console.log(`bundle: ${cards.length} cards (${Object.keys(groups).length ? 'with' : 'without'} word families), ${nSent} sentences for ${Object.keys(sentences).length} cards, ${Object.keys(audio).length} audio entries, ${reading.length} reading tests, ${(buf.byteLength / 1024).toFixed(0)} KB`);
+console.log(`bundle: ${cards.length} cards (${phrases.length} phrases, ${Object.keys(groups).length ? 'with' : 'without'} word families), ${nSent} sentences for ${Object.keys(sentences).length} cards, ${Object.keys(audio).length} audio entries, ${reading.length} reading tests, ${(buf.byteLength / 1024).toFixed(0)} KB`);

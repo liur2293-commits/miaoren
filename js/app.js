@@ -1,32 +1,32 @@
-import { createStore } from './store.js?v=mxk6g2tw';
-import { decryptBundle } from './crypto.js?v=mxk6g2tw';
-import { buildQueue, estimateMinutes } from './queue.js?v=mxk6g2tw';
-import { createSession } from './session.js?v=mxk6g2tw';
-import { dayKey, daysBetween, addDays } from './day.js?v=mxk6g2tw';
-import { sfx } from './sfx.js?v=mxk6g2tw';
-import { voice } from './audio.js?v=mxk6g2tw';
-import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxk6g2tw';
-import { meaningLabel, pickOptions } from './options.js?v=mxk6g2tw';
-import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxk6g2tw';
-import { motion } from './motion.js?v=mxk6g2tw';
-import { playIntro } from './intro.js?v=mxk6g2tw';
-import { variants, sentKey } from './sent.js?v=mxk6g2tw';
-import { judgeTyped } from './typed.js?v=mxk6g2tw';
-import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxk6g2tw';
-import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock } from './reading.js?v=mxk6g2tw';
+import { createStore } from './store.js?v=mxvkq4h5';
+import { decryptBundle } from './crypto.js?v=mxvkq4h5';
+import { buildQueue, estimateMinutes } from './queue.js?v=mxvkq4h5';
+import { createSession } from './session.js?v=mxvkq4h5';
+import { dayKey, daysBetween, addDays } from './day.js?v=mxvkq4h5';
+import { sfx } from './sfx.js?v=mxvkq4h5';
+import { voice } from './audio.js?v=mxvkq4h5';
+import { tapLabel, optionHaptic, controlHaptic } from './haptics.js?v=mxvkq4h5';
+import { meaningLabel, pickOptions } from './options.js?v=mxvkq4h5';
+import { speedLabel, median, DEFAULT_MEDIAN } from './grade.js?v=mxvkq4h5';
+import { motion } from './motion.js?v=mxvkq4h5';
+import { playIntro } from './intro.js?v=mxvkq4h5';
+import { variants, sentKey } from './sent.js?v=mxvkq4h5';
+import { judgeTyped } from './typed.js?v=mxvkq4h5';
+import { rootIndex, rootHtml, rootMark, patternGroups, drillGroups, buildDrill, question, zhLabel, meaningClusters } from './groups.js?v=mxvkq4h5';
+import { readingStatus, coverage, pct as covPct, optionOrder, questions, scoreTest, wordsUsed, markText, blockHtml, clock, lookupWord } from './reading.js?v=mxvkq4h5';
 
-const DEFAULTS = { newPerDay: 25, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
+const DEFAULTS = { newPerDay: 25, phrasePerDay: 5, examDate: '2027-04-24', mode: 'think', haptics: 'all', volume: 1, playback: false, speak: 'after', autoNext: true, intro: true, drillScope: 'all' };
 const BUNDLE_URL = 'data/bundle.bin';
 const SPRINT_MS = 60000;
 
 const root = document.getElementById('app');
 const store = createStore();
-const S = { settings: { ...DEFAULTS }, cards: [], sentences: {}, states: {}, meta: {}, persistent: true, standalone: false };
+const S = { settings: { ...DEFAULTS }, cards: [], sentences: {}, states: {}, meta: {}, gloss: {}, persistent: true, standalone: false };
 
 /* ---------- helpers ---------- */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-function screen(...nodes) { root.replaceChildren(...nodes); window.scrollTo(0, 0); }
+function screen(...nodes) { document.querySelector('.wsheet')?.remove(); root.replaceChildren(...nodes); window.scrollTo(0, 0); }
 function toast(msg, ms = 2200) { const t = h('div', 'toast', esc(msg)); document.body.append(t); setTimeout(() => t.remove(), ms); }
 const today = () => dayKey(new Date());
 function rng() { return Math.random(); }
@@ -47,7 +47,32 @@ function senseTag(v) {
   return `<span class="sense-tag">此句＝${esc(extra ? v.sn.slice(1) : v.sn)}${extra ? '<span class="muted">（卡片沒列的用法）</span>' : ''}</span>`;
 }
 /** Where the word comes from (checked against Wiktionary). k: 拆 = split into parts, 單 = no reliable split, 不明 = origin unknown. */
+/* 片語拆解 (card.px from tools/phrase_ety.py): each phrase on the card, its words' own meaning and the particle's direction
+   (→ is a way to understand it, not etymology); 源 lines and source notes are what Wiktionary records. */
+const PX_SHOW = 3;
+function pxHtml(card) {
+  const px = card.px;
+  if (!px) return '';
+  const bold = (s) => esc(s).replace(/([A-Za-z][A-Za-z'’-]*)（/g, '<b>$1</b>（');
+  const row = (e) => `<div class="px-row"><div><span class="en px-t">${esc(e.t)}</span>${e.k === '不明' ? '<span class="pill">來源不明</span>' : ''}</div>`
+    + `<div class="ety-x">${bold(e.x)}</div>`
+    + (e.o ? `<div class="small muted px-o">${/^維基詞典：/.test(e.o) ? `維基詞典記載：${esc(e.o.slice(5))}` : `字源：${esc(e.o)}`}</div>` : '') + '</div>';
+  const l = px.l || [], w = px.w || [];
+  let out = '';
+  if (l.length) {
+    out += l.slice(0, PX_SHOW).map(row).join('');
+    if (l.length > PX_SHOW) out += `<details class="ety-o"><summary class="small muted">其他 ${l.length - PX_SHOW} 個片語的拆解</summary>${l.slice(PX_SHOW).map(row).join('')}</details>`;
+  }
+  if (w.length) {
+    const body = w.map(row).join('');
+    out += w.length > 2 && l.length ? `<details class="ety-o"><summary class="small muted">卡上單字的字源（${w.length} 個）</summary>${body}</details>`
+      : `<div class="small muted px-sub">卡上單字的字源</div>${body}`;
+  }
+  const note = l.length ? '<div class="small muted px-note">「→」是用字面意思和介副詞的方向串起來，幫助理解，不是詞源考證；標「維基詞典記載」的才是字典寫的來源。</div>' : '';
+  return `<div class="family ety px"><div class="small muted">${l.length ? '片語拆解' : '字源'}</div>${out}${note}</div>`;
+}
 function etyHtml(card) {
+  if (card.ph) return pxHtml(card);
   const e = card.ety;
   if (!e) return '';
   const head = e.k === '拆' ? '詞根拆解' : e.k === '單' ? '詞根：無可靠詞根拆解' : '詞根：來源不明';
@@ -79,13 +104,31 @@ function familyHtml(card) {
   const rows = all.map((c) => `<div class="fam-row${c.id === card.id ? ' me' : ''}" data-fam="${c.id}"><span class="en">${affixHtml(c.w, base)}</span><span class="pos">${esc(c.senses[0].pos)}</span><span>${esc(c.senses[0].zh.join('；'))}</span></div>`).join('');
   return `<div class="family"><div class="small muted">同一家族（粗體是不同的字首字尾）</div>${rows}</div>`;
 }
+/* ---------- phrases (統測片語總整理): cards with ph set, after the 1693 words ---------- */
+const PH_SECTION = { syn: '同義替換', mix: '易混淆片語', col: '克漏字常考' };
+const wordCards = () => S.cards.filter((c) => !c.ph);
+const phraseCards = () => S.cards.filter((c) => c.ph);
+/** The big word on a card; a phrase line with several alternatives (by accident / by chance) puts each on its own line. */
+function faceHtml(card) {
+  if (!card.ph) return `<div class="word">${esc(card.w)}</div>`;
+  const alts = card.w.split(' / ');
+  return `<div class="word phrase${card.w.length > 28 ? ' long' : ''}">${alts.map((a, i) => `<span class="alt">${esc(a)}${i < alts.length - 1 ? '<span class="sep"> /</span>' : ''}</span>`).join('')}</div>`;
+}
+/** A phrase card's other side of the handout's '=' line, its notes, and where it is in the handout. */
+function phraseHtml(card) {
+  if (!card.ph) return '';
+  const eq = card.eq ? `<div class="ph-eq"><span class="small muted">等於</span> <b class="en">${esc(card.eq)}</b></div>` : '';
+  const note = card.note ? `<div class="small">補充：${esc(card.note).replace(/\n/g, '<br>')}</div>` : '';
+  const warn = card.warn ? `<div class="small ph-warn">${esc(card.warn).replace(/\n/g, '<br>')}</div>` : '';
+  return `<div class="family phrase-info">${eq}${note}${warn}<div class="small muted">片語講義第 ${esc(card.pk)} 項・${PH_SECTION[card.ph]}${card.pg ? `・${esc(card.pg)}` : ''}</div></div>`;
+}
 const isLearned = (c) => !!(S.states[c.id] && S.states[c.id].s);
 const isLearnedId = (id) => isLearned(S.cards[id]);
 let rootIdx = null;
 const roots = () => rootIdx || (rootIdx = rootIndex(S.cards));
 
 function sensesHtml(card) {
-  return `<div class="senses">${card.senses.map((s) => `<div class="sense"><span class="pos">${esc(s.pos)}</span><span>${esc(s.zh.join('；'))}</span></div>`).join('')}</div>`;
+  return `<div class="senses">${card.senses.map((s) => `<div class="sense">${s.pos ? `<span class="pos">${esc(s.pos)}</span>` : ''}<span>${esc(s.zh.join('；'))}</span></div>`).join('')}</div>`;
 }
 
 async function saveMeta() { try { await store.putKV('meta', S.meta); } catch { /* storage full or blocked */ } }
@@ -105,7 +148,9 @@ function noteActivity() {
   if (!S.meta.today || S.meta.today.key !== d) S.meta.today = { key: d, answered: 0 };
   S.meta.today.answered++;
 }
-const learnedCount = () => S.cards.reduce((n, c) => n + (S.states[c.id] && S.states[c.id].s ? 1 : 0), 0);
+// words only: the reading tests, the finish date and '已學 N / 1693' are about the word list; phrases are counted apart
+const learnedCount = () => S.cards.reduce((n, c) => n + (!c.ph && S.states[c.id] && S.states[c.id].s ? 1 : 0), 0);
+const phraseLearnedCount = () => S.cards.reduce((n, c) => n + (c.ph && S.states[c.id] && S.states[c.id].s ? 1 : 0), 0);
 
 /* ---------- boot ---------- */
 async function sha(buf) { const d = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join(''); }
@@ -146,7 +191,7 @@ async function boot() {
 }
 
 function start(data) {
-  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {}; S.reading = data.reading || [];
+  S.cards = data.cards; S.sentences = data.sentences || {}; S.audioMap = data.audio || {}; S.reading = data.reading || []; S.gloss = data.gloss || {};
   voice.setMap(S.audioMap, './');
   route();
 }
@@ -160,6 +205,7 @@ function route() {
   if (v === 'type') return screen(mixView('type'));
   if (v === 'drill') return screen(drillView());
   if (v === 'reading') return screen(readingView());
+  if (v === 'vocab') return screen(vocabView());
   return screen(homeView());
 }
 window.addEventListener('hashchange', () => { if (S.cards.length && !S.inSession) route(); });
@@ -201,7 +247,7 @@ function errorView(msg) {
 
 /* ---------- home ---------- */
 function homeView() {
-  const q = buildQueue({ cards: S.cards, states: S.states, now: new Date(), settings: S.settings });
+  const q = buildQueue({ cards: S.cards, states: S.states, now: new Date(), settings: S.settings, prio: prioIds() });
   const left = q.due.length + q.sweep.length + q.fresh.length;
   // fetch the recordings of the first cards today's practice is likely to start with, while the home screen is up
   voice.prefetch([...q.due.slice(0, 6), ...q.fresh.slice(0, 6)]);
@@ -234,7 +280,8 @@ function homeView() {
   const ring = h('div', 'ring', `<div><b>${pct}%</b><span class="small muted">今日</span></div>`); ring.style.setProperty('--p', pct);
   const counts = h('div', 'counts');
   counts.innerHTML = `<div class="count"><span>到期複習</span><span class="num">${q.due.length}</span></div>`
-    + `<div class="count"><span>新字</span><span class="num">${q.fresh.length}</span></div>`
+    + `<div class="count"><span>新字</span><span class="num">${q.fresh.length - q.freshPhrases}</span></div>`
+    + (q.freshPhrases ? `<div class="count"><span>新片語</span><span class="num">${q.freshPhrases}</span></div>` : '')
     + (q.sweep.length ? `<div class="count"><span>考前總複習</span><span class="num">${q.sweep.length}</span></div>` : '')
     + `<div class="count"><span>今天已答</span><span class="num">${done}</span></div>`;
   t.append(ring, counts); card.append(t);
@@ -254,17 +301,26 @@ function homeView() {
   frag.append(card);
 
   const prog = h('section', 'card');
-  const remain = S.cards.length - learned;
+  const nWords = wordCards().length, nPh = S.cards.length - nWords, phLearned = phraseLearnedCount();
+  const remain = nWords - learned;
   const finish = remain ? addDays(today(), Math.ceil(remain / Math.max(1, S.settings.newPerDay)) - 1) : null;
-  prog.innerHTML = `<div class="top"><b>已學 <span class="num">${learned}</span> / <span class="num">${S.cards.length}</span></b><span class="small muted">離統測 <span class="num">${examLeft}</span> 天</span></div>`
-    + `<div class="progress"><i style="width:${(learned / Math.max(1, S.cards.length)) * 100}%"></i></div>`
+  prog.innerHTML = `<div class="top"><b>已學 <span class="num">${learned}</span> / <span class="num">${nWords}</span> 字</b><span class="small muted">離統測 <span class="num">${examLeft}</span> 天</span></div>`
+    + `<div class="progress"><i style="width:${(learned / Math.max(1, nWords)) * 100}%"></i></div>`
     + `<p class="small muted">${finish ? `照每天 ${S.settings.newPerDay} 個新字，預計 ${fmtDate(finish)} 學完全部新字。` : '新字全部學完了，現在專心複習與加速。'}</p>`;
+  if (nPh) {
+    const phRemain = nPh - phLearned, per = S.settings.phrasePerDay;
+    const phFinish = phRemain && per ? addDays(today(), Math.ceil(phRemain / per) - 1) : null;
+    prog.insertAdjacentHTML('beforeend', `<div class="top"><b>片語 <span class="num">${phLearned}</span> / <span class="num">${nPh}</span></b><span class="small muted">片語講義 160 項</span></div>`
+      + `<div class="progress"><i style="width:${(phLearned / nPh) * 100}%"></i></div>`
+      + `<p class="small muted">${!phRemain ? '片語全部學完了。' : phFinish ? `照每天 ${per} 個新片語，預計 ${fmtDate(phFinish)} 學完。` : '每天新片語設成 0，到「設定」可以打開。'}</p>`);
+  }
   const rs = S.reading.length ? readingStatus(S.reading, isLearnedId) : null;
   if (rs && rs.next) prog.append(h('p', 'small muted', `閱讀成果測驗第 ${S.reading.indexOf(rs.next) + 1} 份最接近解鎖：你認得 <span class="num">${covPct(rs.nextCov.pct)}</span> 的字，到 <span class="num">${covPct(rs.nextCov.need, true)}</span> 就開。`));
   frag.append(prog);
 
   const nav = h('nav', 'nav');
-  for (const [href, label] of [['#stats', '統計'], ['#settings', '設定'], ['#backup', '備份']]) { const a = h('a', 'btn ghost', label); a.href = href; nav.append(a); }
+  const nUnk = unkCount();
+  for (const [href, label] of [['#stats', '統計'], ...(nUnk ? [['#vocab', `生字本 ${nUnk}`]] : []), ['#settings', '設定'], ['#backup', '備份']]) { const a = h('a', 'btn ghost', label); a.href = href; nav.append(a); }
   frag.append(nav);
   const wrap = h('div', 'home'); wrap.style.display = 'contents'; wrap.append(frag);
   return wrap;
@@ -316,7 +372,7 @@ function runSession(q, mode = 'daily') {
     if (!el || reduceMotion()) return;
     el.classList.remove('saying'); void el.offsetWidth; el.classList.add('saying');
   }
-  const sayHint = () => h('p', 'small muted say-hint', '點空白處聽單字・點例句聽例句');
+  const sayHint = (card) => h('p', 'small muted say-hint', card && card.ph ? '點空白處聽片語' : '點空白處聽單字・點例句聽例句');
 
   function leave() { S.inSession = false; voice.stop(); keepAwake(false); saveMeta(); location.hash = ''; route(); }
   function setProgress() { motion.bar(bar.firstChild, answeredCount / Math.max(1, total)); }
@@ -343,9 +399,10 @@ function runSession(q, mode = 'daily') {
     const card = S.cards[item.id], sen = sentOf(item), sk = skOf(item);
     stage.replaceChildren();
     say = { id: item.id, ask: false, kind: 'learn', sk };
-    const p = h('div', 'prompt', `<span class="kind">新字</span><div class="word">${esc(card.w)}</div>`);
-    if (voice.has(item.id)) p.append(sayHint());
+    const p = h('div', 'prompt', `<span class="kind">${card.ph ? '新片語' : '新字'}</span>${faceHtml(card)}`);
+    if (voice.has(item.id)) p.append(sayHint(card));
     stage.append(p, h('div', 'card', sensesHtml(card)));
+    if (card.ph) stage.append(h('div', null, phraseHtml(card)).firstChild);
     // A new word shows all its sentences: meeting it in several different sentences at once helps the meaning carry
     // over to new text. The one that is read out comes first; later questions still take them in turn.
     if (sen) {
@@ -375,7 +432,7 @@ function runSession(q, mode = 'daily') {
   function showTyped(item) {
     const card = S.cards[item.id], sk = skOf(item);
     stage.replaceChildren();
-    const prompt = h('div', 'prompt', `<span class="kind">打出這個字的中文意思（意思相近就算，可以打多個，用逗號隔開）</span><div class="word">${esc(card.w)}</div>`);
+    const prompt = h('div', 'prompt', `<span class="kind">打出這個${card.ph ? '片語' : '字'}的中文意思（意思相近就算，可以打多個，用逗號隔開）</span>${faceHtml(card)}`);
     const timer = h('div', 'timer', '<i></i>');
     say = { id: item.id, ask: true, kind: item.kind, sk };
     stage.append(prompt, timer);
@@ -447,7 +504,7 @@ function runSession(q, mode = 'daily') {
     stage.replaceChildren();
     const think = S.settings.mode === 'think' && item.kind === 'recog';
     let prompt;
-    if (item.kind === 'recog') prompt = h('div', 'prompt', `<span class="kind">這個字是什麼意思？</span><div class="word">${esc(card.w)}</div>`);
+    if (item.kind === 'recog') prompt = h('div', 'prompt', `<span class="kind">這個${card.ph ? '片語' : '字'}是什麼意思？</span>${faceHtml(card)}`);
     else prompt = h('div', 'prompt', `<span class="kind">選出最適合填入空格的字${sen.t.toLowerCase() !== card.w.toLowerCase() ? '（選項是原形，空格要的是變化後的形式）' : ''}</span><div class="sentence">${markSentence(sen.s, sen.t, 'blank')}</div>`);
     const timer = h('div', 'timer', '<i></i>');
     say = { id: item.id, ask: true, kind: item.kind, sk };
@@ -524,6 +581,7 @@ function runSession(q, mode = 'daily') {
     fb.querySelectorAll(':scope > .en, :scope > .small.muted').forEach((n) => { n.dataset.say = 's'; });
     const eHtml = etyHtml(card);
     if (eHtml) fb.append(h('div', null, eHtml).firstChild);
+    if (card.ph) fb.append(h('div', null, phraseHtml(card)).firstChild);
     if (!res.correct && chosen) {
       const other = S.cards[chosen.id];
       const look = card.conf.includes(chosen.id);
@@ -543,7 +601,7 @@ function runSession(q, mode = 'daily') {
       if (flagged()) toast('已標記，可到「統計」頁複製清單給我');
     });
     tools.append(fl);
-    if (voice.has(item.id)) tools.append(sayHint());
+    if (voice.has(item.id)) tools.append(sayHint(card));
     fb.append(tools);
     stage.append(fb);
     motion.feedback(fb);
@@ -610,20 +668,23 @@ function mixView(kind) {
   const title = typed ? '看英文打中文' : '全部混考';
   const wrap = h('div', 'set');
   const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, title)); wrap.append(top);
-  const learnedIds = S.cards.filter((c) => S.states[c.id] && S.states[c.id].s).map((c) => c.id);
+  const ids = (cs) => cs.map((c) => c.id);
+  const learnedIds = ids(wordCards().filter(isLearned)), phIds = ids(phraseCards()), phLearned = ids(phraseCards().filter(isLearned));
+  const pools = { all: ids(wordCards()), learned: learnedIds, ph: phIds, phl: phLearned };
   const opt = { scope: learnedIds.length >= 20 ? 'learned' : 'all', n: 20 };
   const c1 = h('section', 'card');
   c1.append(h('p', null, typed
     ? '只給英文單字，你自己打出中文意思。意思相近就算對，可以用逗號打好幾個；系統判錯時可以按「我其實答對了」。每題只考一次。'
-    : '從全部單字隨機抽題，題型混合「看字選意思」與「例句填空」，每題只考一次。'));
+    : '從全部單字隨機抽題，題型混合「看字選意思」與「例句填空」，每題只考一次。片語只考「看片語選意思」。'));
   c1.append(row('出題範圍', learnedIds.length < 20 ? '學過 20 個字以上才能只考學過的' : null, seg('出題範圍', opt.scope,
-    [['all', `全部 ${S.cards.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : [])], (v) => { opt.scope = v; })));
+    [['all', `全部 ${pools.all.length} 字`], ...(learnedIds.length >= 20 ? [['learned', `學過的 ${learnedIds.length} 字`]] : []),
+      ...(phIds.length ? [['ph', `片語 ${phIds.length} 個`]] : []), ...(phLearned.length >= 10 ? [['phl', `學過的片語 ${phLearned.length}`]] : [])], (v) => { opt.scope = v; })));
   c1.append(row('題數', null, seg('題數', opt.n, [[20, '20'], [50, '50'], [100, '100']], (v) => { opt.n = v; })));
   c1.append(h('p', 'small muted', '計分方式：學過的字照常算進複習排程，答錯會提早再考；還沒學的字答對，就當作你已經會了，不用再從頭學；答錯的新字之後照正常進度學。'));
   wrap.append(c1);
   wrap.append(tapLabel('btn primary big-start', typed ? '開始' : '開始混考', () => {
     sfx.unlock();
-    const pool = (opt.scope === 'learned' ? learnedIds : S.cards.map((c) => c.id)).slice();
+    const pool = pools[opt.scope].slice();
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     const all = S.cards.every((c) => S.states[c.id] && S.states[c.id].s);
     runSession({ due: [], fresh: [], sweep: [], test: pool.slice(0, opt.n), retention: all ? 0.95 : 0.9, ...(typed ? { kind: 'type' } : {}) }, 'test');
@@ -660,7 +721,7 @@ function runSprint() {
     if (done) return;
     let c = pick(); if (c.id === last && pool.length > 1) c = pick(); last = c.id;
     const opts = pickOptions(c, 'recog', { cards: S.cards, states: S.states, rng, sentences: S.sentences });
-    stage.replaceChildren(h('div', 'prompt', `<span class="kind">快！</span><div class="word">${esc(c.w)}</div>`));
+    stage.replaceChildren(h('div', 'prompt', `<span class="kind">快！</span>${faceHtml(c)}`));
     const area = h('div', 'opts'); stage.append(area);
     opts.forEach((o, i) => {
       const el = tapLabel('opt', `<span class="bub">${'ABCD'[i]}</span><span>${esc(o.label)}</span>`, () => {
@@ -865,6 +926,134 @@ function runDrill(blocks, again) {
   startBlock();
 }
 
+/* ---------- words marked 不會 in a reading test ----------
+   S.meta.unk = { cards: {card id: {at, t: test id, due0?}}, words: {base form: {z: 中文, w: form seen, at, t}} }.
+   A list word already learned is moved up to today's reviews (its old due date is kept in due0 and put back if the mark is
+   taken off before the word is asked); a list word not learned yet comes first among the new words (buildQueue prio);
+   any other word only goes into 生字本, the list of marked words. */
+const unkStore = () => (S.meta.unk = S.meta.unk || { cards: {}, words: {} });
+const prioIds = () => Object.keys((S.meta.unk && S.meta.unk.cards) || {}).map(Number).filter((id) => S.cards[id] && !isLearnedId(id));
+const unkCount = () => { const u = S.meta.unk; return u ? Object.keys(u.cards).length + Object.keys(u.words).length : 0; };
+async function putStateSafe(id) { try { await store.putState(id, S.states[id]); } catch { /* storage full or blocked */ } }
+/** Is this looked-up word (lookupWord) marked 不會 now? */
+function isUnk(e) {
+  const u = S.meta.unk;
+  if (!u || !e) return false;
+  return e.kind === 'card' ? !!u.cards[e.id] : e.kind === 'gloss' ? !!u.words[e.base] : false;
+}
+/** Mark or unmark a looked-up word. Returns what happened, for the message. */
+function setUnknown(e, on, testId, form) {
+  if (!e || e.kind === 'name') return null;
+  const u = unkStore(), now = new Date().toISOString();
+  let what = null;
+  if (e.kind === 'card') {
+    const id = e.id, st = S.states[id];
+    if (on && !u.cards[id]) {
+      const rec = { at: now, t: testId };
+      if (st && st.s && new Date(st.s.due) > new Date()) { rec.due0 = st.s.due; st.s = { ...st.s, due: now }; putStateSafe(id); }
+      u.cards[id] = rec;
+      what = st && st.s ? 'review' : 'new';
+    } else if (!on && u.cards[id]) {
+      const rec = u.cards[id];
+      if (rec.due0 && st && st.s && (!st.s.last_review || st.s.last_review < rec.at)) { st.s = { ...st.s, due: rec.due0 }; putStateSafe(id); }
+      delete u.cards[id];
+      what = 'off';
+    }
+  } else if (on) { u.words[e.base] = { z: e.zh, w: form || e.base, at: now, t: testId }; what = 'book'; }
+  else if (u.words[e.base]) { delete u.words[e.base]; what = 'off'; }
+  saveMeta();
+  return what;
+}
+const UNK_MSG = { review: '已排進今天的複習', new: '已排到新字的最前面', book: '已加進生字本', off: '已取消「不會」' };
+
+/** A small panel at the bottom with a tapped word's meaning and a 不會 button. */
+function wordSheet(test, key, onChange) {
+  document.querySelector('.wsheet')?.remove();
+  const e = lookupWord(test, key, S.gloss);
+  const sheet = h('div', 'wsheet');
+  sheet.setAttribute('role', 'dialog');
+  const close = h('button', 'icon-btn', '✕'); close.setAttribute('aria-label', '關閉');
+  close.addEventListener('click', () => sheet.remove());
+  let head = '', sub = '';
+  if (!e) { head = esc(key); sub = '這個字沒有收到意思'; }
+  else if (e.kind === 'name') { head = esc(key); sub = '人名、地名或專有名詞，不用背'; }
+  else if (e.kind === 'card') {
+    const c = S.cards[e.id];
+    head = `<b class="en">${esc(c.w)}</b>${c.w.toLowerCase() !== key ? `<span class="small muted">　文中是 ${esc(key)}</span>` : ''}<div>${esc(meaningLabel(c))}</div>`;
+    sub = isLearned(c) ? '單字表的字・你學過了' : '單字表的字・還沒學到';
+    if (voice.has(e.id)) voice.playWord(e.id);
+  } else {
+    head = `<b class="en">${esc(e.base)}</b>${e.base !== key ? `<span class="small muted">　文中是 ${esc(key)}</span>` : ''}<div>${esc(e.zh)}</div>`;
+    sub = e.basic ? '大考 1–2 級基本字・列的是常用意思，不一定是文中的用法' : '單字表外的字・這份測驗的生字表';
+  }
+  sheet.append(h('div', 'ws-head', `<div>${head}<div class="small muted">${sub}</div></div>`), close);
+  if (e && e.kind !== 'name') {
+    const b = h('button', 'btn small', isUnk(e) ? '取消「不會」' : '這個字不會');
+    b.addEventListener('click', () => {
+      const what = setUnknown(e, !isUnk(e), test.id, key);
+      b.textContent = isUnk(e) ? '取消「不會」' : '這個字不會';
+      if (what) toast(UNK_MSG[what]);
+      if (onChange) onChange();
+    });
+    sheet.append(b);
+  }
+  document.body.append(sheet);
+  return sheet;
+}
+
+/* ---------- 生字本: every word marked 不會 in a reading test ---------- */
+function vocabView() {
+  const wrap = h('div', 'set');
+  const top = h('div', 'top'); const back = h('a', 'btn ghost small', '‹ 首頁'); back.href = '#'; top.append(back, h('h2', null, '生字本')); wrap.append(top);
+  const u = unkStore();
+  const from = (id) => { const k = S.reading.findIndex((t) => t.id === id); return k >= 0 ? `閱讀測驗第 ${k + 1} 份` : '閱讀測驗'; };
+  const byNew = (a, b) => (a[1].at < b[1].at ? 1 : -1);
+  const intro = h('section', 'card');
+  intro.append(h('p', null, '你在閱讀成果測驗裡標成「不會」的字都在這裡。'));
+  intro.append(h('p', 'small muted', '單字表裡的字會自動排進秒認的練習：還沒學的排在新字最前面，學過的排進今天的複習。其他的字不在單字表裡，沒有排程，自己來這裡看幾次。點一下單字表的字可以聽發音。'));
+  wrap.append(intro);
+  const rerender = () => screen(vocabView());
+  const removeBtn = (onRemove) => {
+    const b = h('button', 'btn ghost small', '移除');
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); onRemove(); sfx.tap(); rerender(); });
+    return b;
+  };
+  const cards = Object.entries(u.cards).filter(([id]) => S.cards[id]).sort(byNew);
+  if (cards.length) {
+    const sec = h('section', 'card');
+    sec.append(h('h3', null, `單字表的字 <span class="small muted num">${cards.length}</span>`));
+    const list = h('div', 'list');
+    for (const [sid, rec] of cards) {
+      const id = Number(sid), c = S.cards[id], st = S.states[id];
+      const practiced = st && st.s && st.s.last_review && st.s.last_review >= rec.at;
+      const status = !isLearned(c) ? '<span class="pill mark">新字優先</span>' : practiced ? '<span class="pill ok">標了之後練過</span>' : '<span class="pill">今天複習</span>';
+      const r = h('div', 'list-row vb tap', `<span><span class="en"><b>${esc(c.w)}</b></span>　<span class="small">${esc(meaningLabel(c))}</span><br><span class="small muted">${from(rec.t)}</span>　${status}</span>`);
+      r.addEventListener('click', () => { if (voice.has(id)) voice.playWord(id); });
+      r.append(removeBtn(() => setUnknown({ kind: 'card', id }, false)));
+      list.append(r);
+    }
+    sec.append(list);
+    wrap.append(sec);
+  }
+  const words = Object.entries(u.words).sort(byNew);
+  if (words.length) {
+    const sec = h('section', 'card');
+    sec.append(h('h3', null, `其他的字 <span class="small muted num">${words.length}</span>`));
+    sec.append(h('p', 'small muted', '大考 1–2 級基本字列的是常用意思，不一定是文中的用法；遇到看不懂的句子，回到那份測驗看上下文。'));
+    const list = h('div', 'list');
+    for (const [base, rec] of words) {
+      const seen = rec.w && rec.w !== base ? `　文中是 ${esc(rec.w)}` : '';
+      const r = h('div', 'list-row vb', `<span><span class="en"><b>${esc(base)}</b></span>　<span class="small">${esc(rec.z || '')}</span><br><span class="small muted">${from(rec.t)}${seen}</span></span>`);
+      r.append(removeBtn(() => setUnknown({ kind: 'gloss', base, zh: rec.z }, false)));
+      list.append(r);
+    }
+    sec.append(list);
+    wrap.append(sec);
+  }
+  if (!cards.length && !words.length) wrap.append(h('section', 'card', '<p class="muted">生字本是空的。做閱讀成果測驗時，看不懂的字點一下就會收進來。</p>'));
+  return wrap;
+}
+
 /* ---------- reading tests: 統測-style mock tests, opened by how much of each the learner can read (practice only, does not change the schedule) ---------- */
 // a result counts only for the version of the test it was taken on (tests were rewritten: cloze became reading)
 const readingRec = (t) => { const r = S.meta.reading && S.meta.reading[t.id]; return r && r.rev === t.rev ? r : null; };
@@ -933,24 +1122,39 @@ function runReading(test) {
   });
 
   const k = S.reading.indexOf(test) + 1;
-  stage.append(h('div', 'prompt', `<span class="kind">閱讀成果測驗・第 ${k} 份</span><p class="small muted">共 ${qs.length} 題、約 ${testWords(test)} 字，建議 ${testMinutes(test)} 分鐘內做完。不懂的字先猜，做完會有解析和生字表。</p>`));
+  stage.append(h('div', 'prompt', `<span class="kind">閱讀成果測驗・第 ${k} 份</span><p class="small muted">共 ${qs.length} 題、約 ${testWords(test)} 字，建議 ${testMinutes(test)} 分鐘內做完。不懂的字先猜，做完會有解析和生字表。</p>`
+    + '<p class="small r-tip">看不懂的字<b>點一下</b>標成「不會」（變黃色），再點一次取消。文章和題目的每個字都能點；交卷後會列出這些字的意思，單字表的字會排進複習。作答時不顯示意思，跟正式考試一樣。</p>'));
+  // words the learner does not know, by form (lx key): kept only if the test is handed in
+  const unk = new Set();
+  const tap = (x) => markText(x, { tap: true, unk });
+  stage.addEventListener('click', (ev) => {
+    if (done) return;
+    const w = ev.target.closest('.tw');
+    if (!w) return;
+    const key = w.dataset.w, on = !unk.has(key);
+    if (on) unk.add(key); else unk.delete(key);
+    stage.querySelectorAll('.tw').forEach((n) => { if (n.dataset.w === key) n.classList.toggle('unk', on); });
+    sfx.tap();
+    showCount();
+    if (on && !S.meta.tipUnk) { S.meta.tipUnk = true; saveMeta(); toast('標成不會了，交卷後會列出意思'); }
+  });
   const optEls = [];
   test.parts.forEach((part, pi) => {
     const sec = h('section', 'r-part');
     const first = qs.find((q) => q.pi === pi).n, last = first + part.qs.length - 1;
     sec.append(h('h3', null, `${PART_NAME[part.kind]}<span class="small muted">　第 ${first}–${last} 題</span>`));
     if (part.lead) sec.append(h('p', 'small muted', esc(part.lead)));
-    sec.append(h('div', 'r-passage en', part.body.map((b) => blockHtml(b, (x) => markText(x))).join('')));
+    sec.append(h('div', 'r-passage en', part.body.map((b) => blockHtml(b, tap)).join('')));
     qs.filter((q) => q.pi === pi).forEach((q) => {
       const box = h('div', 'r-q');
-      box.append(h('div', 'r-stem en', `<span class="num">${q.n}.</span> ${q.q ? markText(q.q) : '<span class="muted">選出最適合填入空格的答案</span>'}`));
+      box.append(h('div', 'r-stem en', `<span class="num">${q.n}.</span> ${q.q ? tap(q.q) : '<span class="muted">選出最適合填入空格的答案</span>'}`));
       const opts = h('div', 'opts');
       optEls[q.n - 1] = orders[q.n - 1].map((oi, j) => {
         const el = tapLabel(`opt${part.kind === 'cloze' ? ' en-opt' : ' en'}`, `<span class="bub">${'ABCD'[j]}</span><span>${markText(q.opts[oi])}</span>`, () => {
           if (done) return;
           picks[q.n - 1] = oi; sfx.tap();
           optEls[q.n - 1].forEach((e) => e.classList.toggle('sel', e === el));
-          count.textContent = `已作答 ${picks.filter((x) => x != null).length} / ${qs.length}`;
+          showCount();
         }, { haptic: controlHaptic(S.settings.haptics), once: false });
         opts.append(el);
         return el;
@@ -962,6 +1166,7 @@ function runReading(test) {
   });
   const dock = h('div', 'dock');
   const count = h('div', 'small muted r-count', `已作答 0 / ${qs.length}`);
+  function showCount() { count.textContent = `已作答 ${picks.filter((x) => x != null).length} / ${qs.length}${unk.size ? `・標了 ${unk.size} 個不會的字` : ''}`; }
   dock.append(count, tapLabel('btn primary', '交卷', () => {
     if (done) return;
     const left = picks.filter((x) => x == null).length;
@@ -982,13 +1187,18 @@ function runReading(test) {
     sfx.finish();
     const isL = (id) => isLearned(S.cards[id]);
     const used = wordsUsed(test, isL);
-    const mt = (x, blank) => markText(x, { marks: test.marks, isLearnedId: isL, blank });
+    // the words marked during the test now count: list words go into practice, the others into 生字本
+    const marked = [...unk].map((key) => ({ key, e: lookupWord(test, key, S.gloss) }));
+    for (const { key, e } of marked) setUnknown(e, true, test.id, key);
+    const unkKeys = () => new Set(Object.keys(test.lx || {}).filter((key) => isUnk(lookupWord(test, key, S.gloss))));
+    const mt = (x, blank) => markText(x, { marks: test.marks, isLearnedId: isL, blank, tap: true, unk: shownUnk });
+    let shownUnk = unkKeys();
     stage.replaceChildren();
     const e = h('div', 'end');
     e.innerHTML = `<p class="kind">閱讀成果測驗・第 ${k} 份</p><div class="score">0</div><p class="muted">${sc.total} 題答對 ${sc.right} 題・用時 ${clock(sec)}${prev ? `・上次 ${prev.last}/${sc.total}` : ''}</p>`;
     const cv = coverage(test, isL);
     e.append(h('div', 'card', `<p>這份文章你認得 <b class="num">${covPct(cv.pct)}</b> 的字（1693 字全學完是 <span class="num">${covPct(cv.ceil)}</span>，真題閱讀每篇中位數約 95%）。</p>`
-      + `<p>用到單字表裡 <b class="num">${used.ids.length}</b> 個字，其中 <b class="num">${used.learned.length}</b> 個是你在秒認學過的。</p><p class="small muted">文章裡畫底線的是學過的字，點一下看意思。生字表在最下面。</p>`));
+      + `<p>用到單字表裡 <b class="num">${used.ids.length}</b> 個字，其中 <b class="num">${used.learned.length}</b> 個是你在秒認學過的。</p><p class="small muted">現在每個字都能點，會顯示意思，也可以再標成「不會」或取消。畫綠色底線的是學過的字，黃色是標成不會的字。生字表在最下面。</p>`));
     stage.append(e);
     test.parts.forEach((part, pi) => {
       const box = h('section', 'r-part');
@@ -1003,22 +1213,47 @@ function runReading(test) {
         const opts = h('div', 'opts');
         orders[q.n - 1].forEach((oi, j) => {
           const cls = oi === q.ans ? ' right' : oi === picks[q.n - 1] ? ' wrong' : ' dim';
-          opts.append(h('div', `opt${part.kind === 'cloze' ? ' en-opt' : ' en'}${cls}`, `<span class="bub">${'ABCD'[j]}</span><span>${mt(q.opts[oi])}</span>`));
+          opts.append(h('div', `opt r-opt${part.kind === 'cloze' ? ' en-opt' : ' en'}${cls}`, `<span class="bub">${'ABCD'[j]}</span><span>${mt(q.opts[oi])}</span>`));
         });
         qb.append(opts, h('p', 'why small', `<b>解析</b>　${esc(q.why)}`));
         box.append(qb);
       });
       stage.append(box);
     });
+    // after the test every word can be tapped: its meaning, and 不會 on or off
+    const refresh = () => {
+      shownUnk = unkKeys();
+      stage.querySelectorAll('.tw').forEach((n) => n.classList.toggle('unk', shownUnk.has(n.dataset.w)));
+      stage.querySelectorAll('.tw-row.mk').forEach((n) => n.classList.toggle('off', !shownUnk.has(n.dataset.w)));
+    };
     stage.addEventListener('click', (ev) => {
-      const w = ev.target.closest('.lw, .lw-row');
-      if (!w) return;
-      const id = Number(w.dataset.id), c = S.cards[id];
-      toast(`${c.w}　${meaningLabel(c)}`, 3000);
-      if (voice.has(id)) voice.playWord(id);
+      const r = ev.target.closest('.lw-row');
+      if (r) {
+        const id = Number(r.dataset.id), c = S.cards[id];
+        toast(`${c.w}　${meaningLabel(c)}`, 3000);
+        if (voice.has(id)) voice.playWord(id);
+        return;
+      }
+      const w = ev.target.closest('.tw, .tw-row');
+      if (w) wordSheet(test, w.dataset.w, refresh);
     });
     const gl = h('section', 'card r-gloss');
     gl.append(h('h3', null, '這份你還不會的字'));
+    const mine = marked.filter((x) => x.e);
+    if (mine.length) {
+      gl.append(h('p', 'small muted', `你作答時標成「不會」的 ${mine.length} 個字（點一下看意思，也可以取消；全部收在首頁的「生字本」）`));
+      const box = h('div', 'list');
+      mine.forEach(({ key, e }) => {
+        let label = '', note = '';
+        if (e.kind === 'card') { const c = S.cards[e.id]; label = c.w; note = `${esc(meaningLabel(c))}　<span class="muted">${isLearned(c) ? '已排進今天的複習' : '新字優先'}</span>`; }
+        else if (e.kind === 'gloss') { label = e.base; note = `${esc(e.zh)}　<span class="muted">已加進生字本</span>`; }
+        else { label = key; note = '<span class="muted">人名、地名或專有名詞</span>'; }
+        const r = h('div', `list-row tw-row${e.kind === 'name' ? '' : ' mk'}`, `<span class="en">${esc(label)}</span><span class="small">${note}</span>`);
+        r.dataset.w = key;
+        box.append(r);
+      });
+      gl.append(box);
+    }
     if (used.todo.length) {
       gl.append(h('p', 'small muted', '單字表裡還沒學的（之後會在每日新字出現，點一下聽發音）'));
       const box = h('div', 'list');
@@ -1068,6 +1303,16 @@ function settingsView() {
   minus.addEventListener('click', () => setN(st.newPerDay - 5)); plus.addEventListener('click', () => setN(st.newPerDay + 5));
   step.append(minus, out, plus);
   c1.append(row('每天新字數', '25 個約 2/10 學完；複習太多時會自動少給新字', step));
+  if (phraseCards().length) {
+    const pstep = h('div', 'stepper');
+    const pout = h('output', null, String(st.phrasePerDay));
+    const pm = h('button', null, '−'), pp = h('button', null, '＋');
+    pm.setAttribute('aria-label', '減少新片語'); pp.setAttribute('aria-label', '增加新片語');
+    const setP = (n) => { st.phrasePerDay = Math.max(0, Math.min(20, n)); pout.textContent = st.phrasePerDay; saveSettings(); };
+    pm.addEventListener('click', () => setP(st.phrasePerDay - 1)); pp.addEventListener('click', () => setP(st.phrasePerDay + 1));
+    pstep.append(pm, pout, pp);
+    c1.append(row('每天新片語數', `片語講義共 ${phraseCards().length} 張卡，跟新字分開算；5 個約 2 個月學完，設成 0 就暫停`, pstep));
+  }
   c1.append(row('作答方式', '先想再選：先在心裡說出意思再看選項', seg('作答方式', st.mode, [['think', '先想再選'], ['direct', '直接選']], (v) => { st.mode = v; saveSettings(); })));
   c1.append(row('答對自動下一題', '1 秒後自動跳；答錯一定停下來看', (() => { const i = h('input', 'switch-input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.checked = st.autoNext; i.addEventListener('change', () => { st.autoNext = i.checked; saveSettings(); }); return i; })()));
   wrap.append(c1);
@@ -1098,7 +1343,8 @@ function settingsView() {
   });
   c4.append(reset);
   wrap.append(c4);
-  wrap.append(h('p', 'small muted', `秒認 · 1693 張卡（原卡 1725 筆，重複字已合併）· ${S.persisted ? '已申請長期保存' : '未取得長期保存'}`));
+  const nPh = phraseCards().length;
+  wrap.append(h('p', 'small muted', `秒認 · ${S.cards.length - nPh} 張單字卡（原卡 1725 筆，重複字已合併）${nPh ? `＋ ${nPh} 張片語卡（片語講義 160 項、305 列，重複的片語已合併）` : ''} · ${S.persisted ? '已申請長期保存' : '未取得長期保存'}`));
   return wrap;
 }
 
@@ -1162,13 +1408,27 @@ function statsView() {
     d.append(list);
     return d;
   };
-  const pg = patternGroups(S.cards);
+  const pg = patternGroups(wordCards());
   c5.append(block('同一家族', '同一個字加上字首字尾變出來的（succeed、success），記住一個，其他的容易聯想，所以一起學。有「練」的組可以直接練意思。', pg.fams, null, (g) => 'f:' + g.cs[0].g));
   c5.append(block('同字根', '字根相同、字首不同（export、import），長得像容易混，所以至少隔 3 天學；學新字時會列出你學過的同字根字。只列查證過真的同源、而且看得出字根的字。', pg.roots, (c) => rootMark(c.w, c.rt[0]), (g) => 'r:' + g.cs[0].rt.join('|')));
   c5.append(block('同一類', '同一類的字（各種情緒、職業）一起學容易互相干擾，所以一天最多學一個。', pg.cats));
   const other = pg.other;
   c5.append(h('p', 'small muted', `另外 ${other} 個字找不到可靠的規律，打散出現。`));
   wrap.append(c5);
+  const phs = phraseCards();
+  if (phs.length) {
+    const c6 = h('section', 'card'); c6.append(h('h3', null, '片語進度'));
+    c6.append(h('p', 'small muted', '片語講義（統測片語總整理）160 項，重複的片語合併成一張卡。新片語三段混著出，易混淆片語同一個動詞一天最多出一個；選項只會是別的片語，易混淆片語優先拿同一個動詞的片語當選項。點開看每一段，粗體是學過的。'));
+    for (const [k, name] of Object.entries(PH_SECTION)) {
+      const cs = phs.filter((c) => c.ph === k), l = cs.filter(isLearned).length;
+      const d = h('details', 'groups');
+      d.append(h('summary', null, `<span>${name}</span><span class="num small">${l}/${cs.length}</span>`));
+      const list = h('div', 'list');
+      cs.forEach((c) => list.append(h('div', 'list-row', `<span>${isLearned(c) ? `<b class="en">${esc(c.w)}</b>` : `<span class="en muted">${esc(c.w)}</span>`}</span><span class="small">${esc(meaningLabel(c))}</span>`)));
+      d.append(list); c6.append(d);
+    }
+    wrap.append(c6);
+  }
   return wrap;
 }
 
